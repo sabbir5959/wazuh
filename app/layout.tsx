@@ -1,0 +1,30 @@
+import type { Metadata } from 'next';
+import './globals.css';
+import { PAYNEXT_BRAND } from '@/lib/paynext-brand';
+import { SocShell } from '@/components/soc/soc-shell';
+
+export const metadata: Metadata = {
+  title: PAYNEXT_BRAND.pageTitle,
+  description: PAYNEXT_BRAND.pageDescription,
+  applicationName: PAYNEXT_BRAND.platformName,
+  keywords: ['PayNext', 'SOC', 'Security Operations Center', 'Wazuh', 'SIEM']
+  // The tab icon comes from app/icon.svg (Next.js file convention).
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
+      <head>
+        {/* Apply the saved theme before first paint to avoid a dark/light flash. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "try{var t=localStorage.getItem('paynext-soc-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}"
+          }}
+        />
+      </head>
+      <body className="bg-bg text-text antialiased">
+        <SocShell>{children}</SocShell>
+      </body>
+    </html>
+  );
+}

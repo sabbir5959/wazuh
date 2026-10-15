@@ -1,0 +1,181 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* PayNext brand palette: Vibrant Orange #f16825, Deep Navy Blue #152d52, Black, White.
+   Values are RGB channels consumed by tailwind.config.ts (rgb(var(--x) / alpha)). */
+:root,
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  --canvas: 6 13 24;
+  --surface: 10 22 41;
+  --ink: 255 255 255;
+
+  /* Neutrals: tints and shades of Deep Navy Blue */
+  --slate-50: 243 245 248;
+  --slate-100: 231 234 237;
+  --slate-200: 208 213 220;
+  --slate-300: 184 192 203;
+  --slate-400: 161 171 185;
+  --slate-500: 138 150 168;
+  --slate-600: 91 108 133;
+  --slate-700: 44 66 99;
+  --slate-800: 21 45 82;
+  --slate-900: 14 31 57;
+  --slate-950: 8 18 32;
+
+  /* Accent: tints and shades of Vibrant Orange */
+  --brand-50: 253 239 233;
+  --brand-100: 252 224 211;
+  --brand-200: 249 194 167;
+  --brand-300: 246 164 124;
+  --brand-400: 243 134 80;
+  --brand-500: 241 104 37;
+  --brand-600: 216 93 33;
+  --brand-700: 192 83 29;
+  --brand-800: 168 72 25;
+  --brand-900: 144 62 22;
+  --brand-950: 96 41 14;
+
+  /* Secondary palette (tints → shades): Crimson Red, Vibrant Yellow, Royal Blue, Innovation Blue */
+  --red-50: 252 230 230;
+  --red-100: 249 206 206;
+  --red-200: 246 181 181;
+  --red-300: 240 132 132;
+  --red-400: 234 83 83;
+  --red-500: 226 10 10;
+  --red-600: 203 9 9;
+  --red-700: 158 7 7;
+  --red-800: 113 5 5;
+  --red-900: 67 3 3;
+  --red-950: 45 2 2;
+  --yellow-50: 254 251 229;
+  --yellow-100: 254 247 204;
+  --yellow-200: 254 239 153;
+  --yellow-300: 253 231 102;
+  --yellow-400: 253 223 50;
+  --yellow-500: 253 216 0;
+  --yellow-600: 227 194 0;
+  --yellow-700: 177 151 0;
+  --yellow-800: 126 108 0;
+  --yellow-900: 75 64 0;
+  --yellow-950: 50 43 0;
+  --blue-50: 231 237 245;
+  --blue-100: 208 220 236;
+  --blue-200: 184 202 226;
+  --blue-300: 138 167 207;
+  --blue-400: 91 132 189;
+  --blue-500: 22 80 160;
+  --blue-600: 19 72 144;
+  --blue-700: 15 56 112;
+  --blue-800: 11 40 80;
+  --blue-900: 6 24 48;
+  --blue-950: 4 16 32;
+  --sky-50: 236 245 250;
+  --sky-100: 218 235 246;
+  --sky-200: 182 215 238;
+  --sky-300: 145 195 230;
+  --sky-400: 109 175 222;
+  --sky-500: 73 156 214;
+  --sky-600: 65 140 192;
+  --sky-700: 51 109 149;
+  --sky-800: 36 78 107;
+  --sky-900: 21 46 64;
+  --sky-950: 14 31 42;
+
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme='light'] {
+  color-scheme: light;
+
+  --canvas: 238 241 245;
+  --surface: 255 255 255;
+  --ink: 21 45 82;
+
+  /* Inverted navy scale: low steps are dark ink, high steps are light surfaces */
+  --slate-50: 8 18 32;
+  --slate-100: 21 45 82;
+  --slate-200: 34 56 93;
+  --slate-300: 44 66 99;
+  --slate-400: 74 91 118;
+  --slate-500: 91 108 133;
+  --slate-600: 114 129 151;
+  --slate-700: 184 192 203;
+  --slate-800: 208 213 220;
+  --slate-900: 255 255 255;
+  --slate-950: 231 234 237;
+
+  /* Darker orange text steps keep contrast on white */
+  --brand-50: 96 41 14;
+  --brand-100: 120 52 18;
+  --brand-200: 144 62 22;
+  --brand-300: 176 76 27;
+  --brand-400: 216 93 33;
+
+  /* Secondary text steps darkened for light surfaces */
+  --red-50: 45 2 2;
+  --red-100: 113 5 5;
+  --red-200: 135 6 6;
+  --red-300: 180 8 8;
+  --red-400: 203 9 9;
+  --yellow-50: 50 43 0;
+  --yellow-100: 75 64 0;
+  --yellow-200: 101 86 0;
+  --yellow-300: 126 108 0;
+  --yellow-400: 151 129 0;
+  --blue-50: 4 16 32;
+  --blue-100: 8 32 64;
+  --blue-200: 11 40 80;
+  --blue-300: 17 64 128;
+  --blue-400: 19 72 144;
+  --sky-50: 14 31 42;
+  --sky-100: 21 46 64;
+  --sky-200: 29 62 85;
+  --sky-300: 43 93 128;
+  --sky-400: 51 109 149;
+
+  --shadow-panel: 0 1px 2px rgba(21, 45, 82, 0.06), 0 1px 3px rgba(21, 45, 82, 0.08);
+}
+
+html,
+body {
+  min-height: 100%;
+  background: rgb(var(--canvas));
+  color: rgb(var(--slate-100));
+}
+
+/* Green and orange status colors are not themed by variables; darken them for light surfaces. */
+html[data-theme='light'] [class*='text-emerald-200'],
+html[data-theme='light'] [class*='text-emerald-300'] {
+  color: #047857 !important;
+}
+
+html[data-theme='light'] [class*='text-orange-200'],
+html[data-theme='light'] [class*='text-orange-300'] {
+  color: #c2410c !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: rgb(var(--slate-500));
+}
+
+body {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::selection {
+  background: rgba(241, 104, 37, 0.28);
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+}

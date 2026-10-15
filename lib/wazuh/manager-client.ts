@@ -1,0 +1,292 @@
+import type { AgentRow, AgentSummary, AgentStatus, ClusterNode } from './types';
+import { buildBasicAuthHeader, buildBearerAuthHeader, requestJson } from './http-client';
+
+export type ManagerRequestResult<T> = {
+  data: T;
+  status: number;
+};
+
+const authCache = {
+  token: '',
+  expiresAt: 0
+};
+
+function getManagerConfig() {
+  const baseUrl = process.env.WAZUH_MANAGER_URL?.trim();
+  const username = process.env.WAZUH_API_USERNAME?.trim();
+  const password = process.env.WAZUH_API_PASSWORD?.trim();
+  const serverName = process.env.WAZUH_MANAGER_SERVER_NAME?.trim() || process.env.WAZUH_TLS_SERVER_NAME?.trim();
+
+  return { baseUrl, username, password, serverName };
+}
+
+function isConfigured() {
+  const config = getManagerConfig();
+  return Boolean(config.baseUrl && config.username && config.password);
+}
+
+async function authenticate(): Promise<string> {
+  const config = getManagerConfig();
+  if (!config.baseUrl || !config.username || !config.password) {
+    throw new Error('Wazuh Manager not configured');
+  }
+
+  if (authCache.token && Date.now() < authCache.expiresAt) {
+    return authCache.token;
+  }
+
+  const response = await requestJson<{ data?: { token?: string } }>(
+    `${config.baseUrl.replace(/\/$/, '')}/security/user/authenticate`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: buildBasicAuthHeader(config.username, config.password)
+      },
+      serverName: config.serverName
+    }
+  );
+
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`Manager authentication failed (${response.status}): ${response.text.slice(0, 200)}`);
+  }
+
+  const token = response.data.data?.token;
+  if (!token) {
+    throw new Error('Manager authentication response did not include a token');
+  }
+
+  authCache.token = token;
+  authCache.expiresAt = Date.now() + 10 * 60 * 1000;
+  return token;
+}
+
+async function requestManager<T>(path: string, init?: RequestInit, retry = true): Promise<ManagerRequestResult<T>> {
+  const config = getManagerConfig();
+  if (!config.baseUrl) {
+    throw new Error('Wazuh Manager not configured');
+  }
+
+  const token = await authenticate();
+  const response = await requestJson<T>(`${config.baseUrl.replace(/\/$/, '')}${path}`, {
+    method: init?.method === 'POST' ? 'POST' : 'GET',
+    headers: {
+      Authorization: buildBearerAuthHeader(token),
+      'Content-Type': 'application/json',
+      ...(init?.headers as Record<string, string> | undefined ?? {})
+    },
+    body: typeof init?.body === 'string' ? init.body : undefined,
+    serverName: config.serverName
+  });
+
+  if (response.status === 401 && retry) {
+    authCache.token = '';
+    authCache.expiresAt = 0;
+    return requestManager<T>(path, init, false);
+  }
+
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`Manager request failed (${response.status}): ${response.text.slice(0, 200)}`);
+  }
+
+  return { data: response.data, status: response.status };
+}
+
+function pickFirstString(source: Record<string, unknown>, keys: string[]) {
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value;
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return String(value);
+    }
+  }
+
+  return 'N/A';
+}
+
+function parseAgentStatus(value: string | null | undefined): AgentStatus {
+  const normalized = (value ?? '').toLowerCase();
+
+  if (normalized === 'active' || normalized === 'disconnected' || normalized === 'never_connected' || normalized === 'pending') {
+    return normalized;
+  }
+
+  return 'unknown';
+}
+
+function optionalString(source: Record<string, unknown>, keys: string[]) {
+  const value = pickFirstString(source, keys);
+  return value === 'N/A' ? undefined : value;
+}
+
+// Wazuh reports never-connected agents with a far-future keepalive placeholder.
+function realDate(value: string | undefined) {
+  if (!value) return null;
+  const year = new Date(value).getFullYear();
+  return Number.isFinite(year) && year < 3000 ? value : null;
+}
+
+function mapAgentItem(item: Record<string, unknown>): AgentRow {
+  const os = (item.os as Record<string, unknown> | undefined) ?? {};
+
+  const osName = optionalString(os, ['name']);
+  const osPlatform = optionalString(os, ['platform']);
+  const osVersion = optionalString(os, ['version']);
+  const groups = Array.isArray(item.group) ? item.group.filter((group): group is string => typeof group === 'string') : [];
+
+  return {
+    id: pickFirstString(item, ['id']),
+    name: pickFirstString(item, ['name']),
+    ip: pickFirstString(item, ['ip', 'registerIP']),
+    status: parseAgentStatus(pickFirstString(item, ['status'])),
+    version: optionalString(item, ['version']),
+    os: [osName, osVersion].filter(Boolean).join(' ') || undefined,
+    osName,
+    osPlatform,
+    osVersion,
+    groups,
+    lastKeepalive: realDate(optionalString(item, ['lastKeepAlive', 'lastKeepalive'])),
+    registerDate: realDate(optionalString(item, ['dateAdd'])),
+    nodeName: optionalString(item, ['node_name']),
+    alertCount: null
+  };
+}
+
+export async function getManagerStatus(): Promise<{ status: 'connected' | 'demo' | 'error'; message: string }> {
+  if (!isConfigured()) {
+    return { status: 'demo', message: 'Demo / Not Connected' };
+  }
+
+  try {
+    await requestManager('/manager/status');
+    return { status: 'connected', message: 'Wazuh Manager connected' };
+  } catch (error) {
+    return { status: 'error', message: error instanceof Error ? error.message : 'Wazuh Manager unavailable' };
+  }
+}
+
+export async function getActiveAgentCount(): Promise<number | null> {
+  if (!isConfigured()) {
+    return null;
+  }
+
+  const response = await requestManager<{ data?: { total_affected_items?: number } }>('/agents?status=active&limit=1');
+  return response.data.data?.total_affected_items ?? null;
+}
+
+export async function getClusterNodes(): Promise<ClusterNode[]> {
+  if (!isConfigured()) {
+    return [];
+  }
+
+  const response = await requestManager<{
+    data?: {
+      affected_items?: Array<{
+        name?: string;
+        ip?: string;
+        status?: string;
+        type?: string;
+      }>;
+    };
+  }>('/cluster/nodes');
+
+  return (response.data.data?.affected_items ?? []).map((node) => ({
+    name: node.name ?? 'N/A',
+    ip: node.ip ?? 'N/A',
+    status: node.status ?? 'unknown',
+    role: node.type ?? 'N/A'
+  }));
+}
+
+export async function getAgentsSummary(): Promise<AgentSummary> {
+  if (!isConfigured()) {
+    return {
+      status: 'demo',
+      message: 'Demo / Not Connected',
+      updatedAt: new Date().toISOString(),
+      total: null,
+      active: null,
+      disconnected: null,
+      neverConnected: null,
+      pending: null,
+      items: []
+    };
+  }
+
+  const pageSize = 500;
+  const rawItems: Array<Record<string, unknown>> = [];
+  let total = 0;
+
+  // Page through every registered agent (capped) so status counts and the inventory stay consistent.
+  do {
+    const response = await requestManager<{ data?: { total_affected_items?: number; affected_items?: Array<Record<string, unknown>> } }>(
+      `/agents?limit=${pageSize}&offset=${rawItems.length}&sort=%2Bid`
+    );
+    const page = response.data.data?.affected_items ?? [];
+    total = response.data.data?.total_affected_items ?? rawItems.length + page.length;
+    rawItems.push(...page);
+    if (page.length === 0) break;
+  } while (rawItems.length < total && rawItems.length < 10_000);
+
+  const items = rawItems.map((item) => mapAgentItem(item));
+  const countStatus = (status: AgentStatus) => items.filter((item) => item.status === status).length;
+
+  return {
+    status: 'connected',
+    message: 'Wazuh agents loaded',
+    updatedAt: new Date().toISOString(),
+    total,
+    active: countStatus('active'),
+    disconnected: countStatus('disconnected'),
+    neverConnected: countStatus('never_connected'),
+    pending: countStatus('pending'),
+    items
+  };
+}
+
+export type AgentDeployConfig = {
+  status: 'connected' | 'demo' | 'error';
+  message: string;
+  managerVersion: string | null;
+  serverAddress: string;
+  groups: string[];
+};
+
+// Address agents should enroll against; defaults to the host of the manager API URL.
+function getEnrollmentAddress() {
+  const explicit = process.env.WAZUH_AGENT_ENROLL_ADDRESS?.trim();
+  if (explicit) return explicit;
+  const baseUrl = getManagerConfig().baseUrl;
+  if (!baseUrl) return '';
+  try {
+    return new URL(baseUrl).hostname;
+  } catch {
+    return '';
+  }
+}
+
+export async function getAgentDeployConfig(): Promise<AgentDeployConfig> {
+  const serverAddress = getEnrollmentAddress();
+  if (!isConfigured()) {
+    return { status: 'demo', message: 'Demo / Not Connected', managerVersion: null, serverAddress, groups: ['default'] };
+  }
+
+  const [info, groups] = await Promise.all([
+    requestManager<{ data?: { affected_items?: Array<{ version?: string }> } }>('/manager/info'),
+    requestManager<{ data?: { affected_items?: Array<{ name?: string }> } }>('/groups?limit=500&select=name')
+  ]);
+
+  const version = info.data.data?.affected_items?.[0]?.version?.replace(/^v/i, '') ?? null;
+  const groupNames = (groups.data.data?.affected_items ?? [])
+    .map((group) => group.name)
+    .filter((name): name is string => typeof name === 'string' && name.length > 0);
+
+  return {
+    status: 'connected',
+    message: 'Wazuh Manager connected',
+    managerVersion: version,
+    serverAddress,
+    groups: groupNames.length ? groupNames : ['default']
+  };
+}
