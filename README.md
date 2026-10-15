@@ -1,6 +1,6 @@
-# PayNext SOC Dashboard
+# SOC Dashboard
 
-PayNext SOC is a Wazuh-powered security operations dashboard for monitoring alerts and agents, exploring events, and investigating endpoint, network, malware, file-integrity, MITRE ATT&CK, and vulnerability data.
+SOC is a Wazuh-powered security operations dashboard for monitoring alerts and agents, exploring events, and investigating endpoint, network, malware, file-integrity, MITRE ATT&CK, and vulnerability data.
 
 The application is built with the Next.js App Router, React, TypeScript, Tailwind CSS, Recharts, and Lucide icons. Its interface uses PayNext branding with dark and light themes, a responsive navigation shell, and shared chart, filter, table, and event-detail components.
 
