@@ -1,73 +1,105 @@
-# Wazuh SOC Dashboard
+# PayNext SOC Dashboard
 
-Single-page SOC overview built with Next.js, React, TypeScript, and Tailwind CSS.
+PayNext SOC is a Wazuh-powered security operations dashboard for monitoring alerts and agents, exploring events, and investigating endpoint, network, malware, file-integrity, MITRE ATT&CK, and vulnerability data.
+
+The application is built with the Next.js App Router, React, TypeScript, Tailwind CSS, Recharts, and Lucide icons. Its interface uses PayNext branding with dark and light themes, a responsive navigation shell, and shared chart, filter, table, and event-detail components.
+
+## What it includes
+
+- **Command Center** — alert and severity KPIs, alert volume, agent health, a ranked critical/high triage queue, top source IPs and rules, and detection-module counts. The overview also reports Manager and Indexer connectivity and flags stale alert ingestion.
+- **Alerts** — paginated Wazuh alerts with time range, severity, agent, host, rule, product, and source IP filters. Selecting an event opens its normalized fields and raw event.
+- **All Logs / Discover** — search `wazuh-alerts-*` or `wazuh-archives-*` with Lucene query syntax, time and include/exclude filters, field discovery, configurable columns, a time histogram, document inspection, and CSV export. Search state is held in the URL for sharing.
+- **Threat Hunting** — dashboard views for alert-level trends, MITRE techniques, authentication failures/successes, and top agents, plus a Discover-style events view.
+- **Agents** — agent inventory and status counts, OS/group/version breakdowns, alert counts, sorting and filtering, agent details, and a deployment drawer that generates install/start commands for Linux, Windows, and macOS. It does not install agents itself.
+- **Network Analysis** — source/destination IPs, allowed and blocked traffic, protocols, ports, possible port scanners, countries, firewall rules, conversations, and recent events, with filters that can be shared in the URL.
+- **Detection modules** — data-backed dashboards and event views for File Integrity Monitoring (syscheck), malware (Rootcheck, VirusTotal, and YARA), MITRE ATT&CK, and vulnerability state records.
+- **Shared analyst tools** — event detail drawers, live refresh controls, date range selection, chart-to-filter pivots, and consistent loading, empty, demo, and error states.
+
+The navigation also contains scaffold pages for Incidents, Investigations, Threat Intelligence, Response Actions, Notifications, Rules, Noise Analysis, Reports, and Settings. These currently provide route placeholders and links; they are not connected workflows yet.
+
+## Routes
+
+| Route | Purpose |
+| --- | --- |
+| `/` | Command Center overview |
+| `/alerts`, `/alerts/critical` | Alert explorer and critical-alert view |
+| `/logs` | Discover event explorer |
+| `/threat-hunting`, `/threat-hunting/events` | Threat-hunting dashboard and events |
+| `/agents` | Agent inventory and deployment command generator |
+| `/network` | Network and firewall analysis |
+| `/fim`, `/fim/events` | File Integrity Monitoring dashboard and events |
+| `/malware`, `/malware/events` | Malware dashboard and event search |
+| `/mitre`, `/mitre/events` | MITRE ATT&CK dashboard and events |
+| `/vulnerabilities` | Vulnerability detection dashboard and records |
+
+Other navigation routes are scaffolds as noted above.
+
+## Data flow
+
+Browser pages call local Next.js API routes. Those server-side routes call the Wazuh Manager API for health, agent inventory, cluster data, and deployment settings, and the Wazuh Indexer/OpenSearch API for alerts, analytics, and event records. Manager and Indexer credentials stay in the server environment; they must not use `NEXT_PUBLIC_` variables.
+
+The main server-side integration code lives in `lib/wazuh/`:
+
+- `manager-client.ts` authenticates to the Manager, caches its bearer token briefly, maps agent and cluster data, and reads agent deployment settings.
+- `indexer-client.ts` queries `wazuh-alerts-*` for alert tables, KPIs, trends, and top entities.
+- `module-analytics.ts`, `malware-analytics.ts`, `network-analytics.ts`, `discover.ts`, and `threat-hunting.ts` build module-specific Indexer queries and map results for the UI.
+- `query-builder.ts`, `param-parsers.ts`, `module-parsers.ts`, `field-mapping.ts`, and `alert-transform.ts` normalize filters, Wazuh field differences, and event records.
+
+The local API routes are under `app/api/`: `/api/health`, `/api/alerts`, `/api/stats`, `/api/top-source-ips`, `/api/top-rules`, `/api/agents`, `/api/agents/alerts`, `/api/agents/deploy`, `/api/cluster`, `/api/discover`, `/api/discover/fields`, `/api/discover/field-values`, `/api/threat-hunting`, `/api/network`, `/api/fim`, `/api/malware`, `/api/mitre`, and `/api/vulnerabilities` (with module event routes where applicable). They return UI-friendly connected, demo, or error states.
 
 ## Configuration
 
-Create a local `.env` file from `.env.example` and set the Wazuh URLs and credentials:
+Create a local `.env.local` file in the project root and set the Wazuh endpoints and credentials:
 
-- `WAZUH_MANAGER_URL` - Wazuh Manager API base URL
-- `WAZUH_INDEXER_URL` - Wazuh Indexer / OpenSearch API base URL
-- `WAZUH_API_USERNAME` / `WAZUH_API_PASSWORD` - Manager API credentials
-- `WAZUH_INDEXER_USERNAME` / `WAZUH_INDEXER_PASSWORD` - Indexer credentials
+```dotenv
+WAZUH_MANAGER_URL=https://your-manager:55000
+WAZUH_API_USERNAME=your-manager-api-user
+WAZUH_API_PASSWORD=your-manager-api-password
 
-If your Wazuh HTTPS endpoints are fronted by an internal certificate or SNI-based proxy, you can also set:
+WAZUH_INDEXER_URL=https://your-indexer:9200
+WAZUH_INDEXER_USERNAME=your-indexer-user
+WAZUH_INDEXER_PASSWORD=your-indexer-password
+```
 
-- `WAZUH_MANAGER_SERVER_NAME` - optional TLS SNI name for the Manager API
-- `WAZUH_INDEXER_SERVER_NAME` - optional TLS SNI name for the Indexer API
-- `WAZUH_TLS_SERVER_NAME` - shared fallback SNI name for both services
+Optional settings:
 
-Do not prefix these values with `NEXT_PUBLIC_`.
+| Variable | Purpose |
+| --- | --- |
+| `WAZUH_MANAGER_SERVER_NAME` | TLS server name for the Manager endpoint |
+| `WAZUH_INDEXER_SERVER_NAME` | TLS server name for the Indexer endpoint |
+| `WAZUH_TLS_SERVER_NAME` | Shared fallback TLS server name |
+| `WAZUH_AGENT_ENROLL_ADDRESS` | Address shown in generated agent-install commands; defaults to the Manager URL hostname |
 
-## Run
+The app can start without credentials and reports a `Demo / Not Connected` state. Wazuh field names vary between integrations; adjust product/vendor mappings in `lib/wazuh/field-mapping.ts` and query fields in `lib/wazuh/query-builder.ts` for your deployment.
+
+**TLS note:** the custom HTTPS client in `lib/wazuh/http-client.ts` currently disables certificate verification. Review this before exposing the application outside a trusted network.
+
+## Run locally
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the app at `http://localhost:3000`.
+Open <http://localhost:3000>.
 
-## API Routes Used
+Available npm scripts:
 
-The browser only calls local Next.js API routes:
+```bash
+npm run build
+npm run start
+npm run lint
+```
 
-- `/api/health`
-- `/api/alerts`
-- `/api/stats`
-- `/api/top-source-ips`
-- `/api/top-rules`
-- `/api/agents`
-- `/api/cluster`
+## Project structure
 
-## Wazuh Endpoints Used
+```text
+app/                  Next.js pages, layout, styles, and API routes
+components/           SOC shell, dashboards, Discover UI, and shared components
+lib/wazuh/            Manager/Indexer clients, query builders, analytics, and types
+lib/discover/         Date math and document-field helpers
+public/               Static brand assets
+types/                TypeScript declarations
+```
 
-The server-side routes talk to Wazuh Manager and Wazuh Indexer only from the backend.
-
-Manager endpoints currently used include:
-
-- `/security/user/authenticate`
-- `/manager/status`
-- `/agents`
-- `/cluster/nodes`
-
-Indexer queries target the `wazuh-alerts-*` index pattern.
-
-## Filtering
-
-Filters are sent to the backend and translated into server-side OpenSearch queries. The query builder in `lib/wazuh/query-builder.ts` controls:
-
-- time range
-- severity
-- product/vendor selection
-- source IP
-- rule ID
-
-## Field Mapping
-
-Customize environment-specific field mapping in `lib/wazuh/field-mapping.ts`.
-This is where product values and alternate alert fields should be adjusted for your Wazuh deployment.
-
-## Notes
-
-If credentials are missing, the app stays buildable and shows a `Demo / Not Connected` state instead of exposing secrets or raw backend errors.
+`.env.local`, dependency folders, Next.js output, and TypeScript build cache are excluded by `.gitignore`. Keep real credentials in local or deployment secrets, never in Git.
