@@ -49,7 +49,11 @@ The local API routes are under `app/api/`: `/api/health`, `/api/alerts`, `/api/s
 
 ## Configuration
 
-Create a local `.env.local` file in the project root and set the Wazuh endpoints and credentials:
+Copy `.env.example` to `.env.local` in the project root, then set the Wazuh endpoints and credentials:
+
+```bash
+cp -n .env.example .env.local
+```
 
 ```dotenv
 WAZUH_MANAGER_URL=https://your-manager:55000
@@ -90,6 +94,25 @@ npm run build
 npm run start
 npm run lint
 ```
+
+## Run with Docker
+
+Docker Compose builds the production Next.js standalone output and runs it as a non-root user. The Wazuh settings from `.env.local` are passed to the container at runtime; the environment file is excluded from the Docker build context and Git.
+
+```bash
+cp .env.example .env.local   # Skip if .env.local already exists; keep your local credentials.
+# Edit .env.local and add your Wazuh endpoints and credentials.
+docker compose up --build -d
+```
+
+Open <http://localhost:3000>. To view the app logs or stop the container:
+
+```bash
+docker compose logs -f app
+docker compose down
+```
+
+The `Dockerfile`, `compose.yaml`, and `.dockerignore` define the production image, local Compose service, and files excluded from the build context. `next.config.mjs` enables Next.js standalone output for the production image.
 
 ## Project structure
 
