@@ -170,6 +170,14 @@ body {
   box-sizing: border-box;
 }
 
+/* Native dropdown popups inherit the select's text color but not always its theme
+   background, which leaves white-on-white options in dark mode. */
+select option,
+select optgroup {
+  background-color: rgb(var(--surface));
+  color: rgb(var(--ink));
+}
+
 ::selection {
   background: rgba(241, 104, 37, 0.28);
 }

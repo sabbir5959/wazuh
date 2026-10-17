@@ -1,11 +1,10 @@
-import { ModulePlaceholder } from '@/components/soc/module-placeholder';
+import { Suspense } from 'react';
+import { InvestigationsPage } from '@/components/investigations/investigations-page';
 
-export default function InvestigationsPage() {
+export default function InvestigationsRoute() {
   return (
-    <ModulePlaceholder
-      title="Investigations"
-      description="Case investigation and analyst workflow landing page."
-      primaryLink={{ href: '/threat-hunting', label: 'Open threat hunting' }}
-    />
+    <Suspense>
+      <InvestigationsPage />
+    </Suspense>
   );
 }

@@ -34,7 +34,12 @@ type Update = Partial<{ range: TimeBounds; index: string; q: string; interval: s
 
 // Discover-style query state kept in the URL (shareable, survives reloads and tab switches),
 // plus the resolved absolute time window and refresh controls.
-export function useDiscoverState({ defaultColumns = [] as string[], fixedIndex }: { defaultColumns?: string[]; fixedIndex?: string } = {}) {
+export function useDiscoverState({ defaultColumns = [] as string[], fixedIndex, keepParams = [] as string[] }: {
+  defaultColumns?: string[];
+  fixedIndex?: string;
+  /** Page-specific URL params (e.g. the investigated entity) carried through every update. */
+  keepParams?: string[];
+} = {}) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -70,6 +75,10 @@ export function useDiscoverState({ defaultColumns = [] as string[], fixedIndex }
     const nextColumns = next.columns ?? columns;
     if (nextColumns.join(',') !== defaultsKey) out.set('cols', nextColumns.length ? nextColumns.join(',') : SOURCE_ONLY);
     for (const chip of next.filters ?? filters) out.append('f', encodeChip(chip));
+    for (const key of keepParams) {
+      const value = params.get(key);
+      if (value !== null) out.set(key, value);
+    }
     router.replace(`${pathname}?${out}`, { scroll: false });
   };
 
