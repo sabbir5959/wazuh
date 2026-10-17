@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* PayNext brand palette: Vibrant Orange #f16825, Deep Navy Blue #152d52, Black, White.
+/* Dashboard palette: Vibrant Orange #f16825, Deep Navy Blue #152d52, Black, White.
    Values are RGB channels consumed by tailwind.config.ts (rgb(var(--x) / alpha)). */
 :root,
 html[data-theme='dark'] {

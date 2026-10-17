@@ -218,7 +218,7 @@ export function DeployAgentDrawer({ onClose }: { onClose: () => void }) {
 
           <Step index={2} title="Server address">
             <p className="mb-2 text-sm text-slate-500">Hostname or IP the agent uses to reach the Wazuh manager (ports 1514 and 1515).</p>
-            <input value={address} onChange={(event) => setAddress(event.target.value.trim())} placeholder="wazuh.paynext.local" className={INPUT} />
+            <input value={address} onChange={(event) => setAddress(event.target.value.trim())} placeholder="wazuh.local" className={INPUT} />
             {errors.address && address ? <div className="mt-1.5 text-sm text-red-300">{errors.address}</div> : null}
           </Step>
 

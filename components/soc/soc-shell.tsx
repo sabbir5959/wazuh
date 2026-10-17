@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ChevronDown, ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
-import { PaynextLogo } from '@/components/dashboard/paynext-brand';
 import { PAYNEXT_BRAND } from '@/lib/paynext-brand';
 import { SOC_NAV_GROUPS, SOC_FLAT_NAV } from './navigation';
 
@@ -154,11 +153,10 @@ export function SocShell({ children }: { children: React.ReactNode }) {
         >
           {sidebarHidden ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
         </button>
-        <Link href="/" className="shrink-0" aria-label={`${PAYNEXT_BRAND.platformName} home`}>
-          <PaynextLogo className="block h-9 w-auto" />
+        <Link href="/" className="shrink-0 text-sm font-semibold text-white" aria-label={`${PAYNEXT_BRAND.platformName} home`}>
+          {PAYNEXT_BRAND.platformName}
         </Link>
         <div className="hidden min-w-0 border-l border-white/10 pl-3 sm:block">
-          <div className="truncate text-sm font-semibold leading-tight text-white">{PAYNEXT_BRAND.platformName}</div>
           <div className="truncate text-sm text-slate-400">{activeItem?.label ?? PAYNEXT_BRAND.platformSubtitle}</div>
         </div>
         <div className="ml-auto flex items-center gap-2 text-sm text-slate-400">

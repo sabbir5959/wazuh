@@ -2,7 +2,7 @@
 
 SOC is a Wazuh-powered security operations dashboard for monitoring alerts and agents, exploring events, and investigating endpoint, network, malware, file-integrity, MITRE ATT&CK, and vulnerability data.
 
-The application is built with the Next.js App Router, React, TypeScript, Tailwind CSS, Recharts, and Lucide icons. Its interface uses PayNext branding with dark and light themes, a responsive navigation shell, and shared chart, filter, table, and event-detail components.
+The application is built with the Next.js App Router, React, TypeScript, Tailwind CSS, Recharts, and Lucide icons. Its interface uses SOC Dashboard branding with dark and light themes, a responsive navigation shell, and shared chart, filter, table, and event-detail components.
 
 ## What it includes
 
@@ -97,13 +97,24 @@ npm run lint
 
 ## Run with Docker
 
-Docker Compose builds the production Next.js standalone output and runs it as a non-root user. The Wazuh settings from `.env.local` are passed to the container at runtime; the environment file is excluded from the Docker build context and Git.
+Docker Compose builds the production Next.js standalone output and runs it as a non-root user. It also starts an SSH tunnel sidecar for the Wazuh Indexer at `172.17.106.6:9200`, so you do not need to open a separate tunnel terminal. The app reaches the Indexer through that sidecar. Wazuh API settings from `.env.local` are passed to the app at runtime; secrets and SSH keys are excluded from Git and the Docker build context.
 
 ```bash
 cp .env.example .env.local   # Skip if .env.local already exists; keep your local credentials.
 # Edit .env.local and add your Wazuh endpoints and credentials.
+cp .env.docker.example .env
+# Edit .env with the absolute paths to your SSH private key and known_hosts file.
 docker compose up --build -d
 ```
+
+The tunnel uses SSH key authentication so Compose can run detached without an interactive password prompt. If you currently authenticate with a password, configure a key once. On your computer, create a key if needed and install its public key on the Wazuh host:
+
+```bash
+ssh-keygen -t ed25519
+ssh-copy-id -i ~/.ssh/id_ed25519.pub tsl@172.17.106.6
+```
+
+The `ssh-copy-id` step asks for your SSH password once. Confirm the host key through your normal trusted process before accepting it. For this detached setup, use a dedicated key with an empty passphrase (press Enter at both passphrase prompts); keep the file readable only by your user (`chmod 600 ~/.ssh/id_ed25519`). Then set `SSH_PRIVATE_KEY_PATH` and `SSH_KNOWN_HOSTS_PATH` in `.env` to the absolute paths of the private key and trusted `known_hosts` file. The key file is mounted read-only into the tunnel container. The remote host must be reachable from Docker and have the Indexer listening on its own `127.0.0.1:9200`.
 
 Open <http://localhost:3000>. To view the app logs or stop the container:
 

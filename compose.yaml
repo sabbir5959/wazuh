@@ -1,4 +1,39 @@
 services:
+  indexer-tunnel:
+    build:
+      context: .
+      dockerfile: Dockerfile.ssh-tunnel
+    command:
+      - -N
+      - -T
+      - -o
+      - BatchMode=yes
+      - -o
+      - ExitOnForwardFailure=yes
+      - -o
+      - ServerAliveInterval=30
+      - -o
+      - ServerAliveCountMax=3
+      - -o
+      - StrictHostKeyChecking=yes
+      - -o
+      - UserKnownHostsFile=/run/ssh/known_hosts
+      - -i
+      - /run/ssh/private_key
+      - -L
+      - 0.0.0.0:9200:127.0.0.1:9200
+      - tsl@172.17.106.6
+    volumes:
+      - ${SSH_PRIVATE_KEY_PATH:?Set SSH_PRIVATE_KEY_PATH in .env}:/run/ssh/private_key:ro
+      - ${SSH_KNOWN_HOSTS_PATH:?Set SSH_KNOWN_HOSTS_PATH in .env}:/run/ssh/known_hosts:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9200"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
   app:
     build:
       context: .
@@ -9,6 +44,10 @@ services:
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: 0.0.0.0
+      WAZUH_INDEXER_URL: https://indexer-tunnel:9200
     ports:
       - "3000:3000"
+    depends_on:
+      indexer-tunnel:
+        condition: service_healthy
     restart: unless-stopped

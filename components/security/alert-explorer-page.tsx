@@ -77,7 +77,7 @@ export function AlertExplorerPage({ criticalOnly = false, title = criticalOnly ?
     { key: 'log', label: 'Event', render: (row: AlertRow) => <span className="line-clamp-2">{row.fullLog}</span> }
   ];
 
-  return <PageFrame eyebrow="PayNext SOC" title={title} description={criticalOnly ? 'High-priority Wazuh alerts for urgent SOC triage.' : 'Search and investigate Wazuh alerts with server-side filters.'}>
+  return <PageFrame eyebrow="SOC Dashboard" title={title} description={criticalOnly ? 'High-priority Wazuh alerts for urgent SOC triage.' : 'Search and investigate Wazuh alerts with server-side filters.'}>
     <FilterBar fields={fields as never} />
     {loading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading alerts from Wazuh Indexer…</div> : null}
     {!loading && payload?.status === 'error' ? <EmptyState title="Wazuh Indexer unavailable" description={payload.message} /> : null}

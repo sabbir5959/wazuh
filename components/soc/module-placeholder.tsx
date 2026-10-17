@@ -12,7 +12,7 @@ type ModulePlaceholderProps = {
 export function ModulePlaceholder({ title, description, primaryLink, bullets = [] }: ModulePlaceholderProps) {
   return (
     <PageFrame
-      eyebrow="PayNext SOC"
+      eyebrow="SOC Dashboard"
       title={title}
       description={description}
       actions={
@@ -21,7 +21,7 @@ export function ModulePlaceholder({ title, description, primaryLink, bullets = [
             <ShieldAlert className="h-4 w-4" />
             Routing ready
           </div>
-          <div className="mt-2 text-slate-200">Dedicated page in the PayNext SOC shell</div>
+          <div className="mt-2 text-slate-200">Dedicated page in the SOC Dashboard shell</div>
           {primaryLink ? (
             <Link href={primaryLink.href} className="mt-4 inline-flex items-center gap-2 text-sm text-brand-200 hover:text-brand-100">
               {primaryLink.label}

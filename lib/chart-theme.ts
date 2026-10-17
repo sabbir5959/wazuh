@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-// Recharts colors aligned with the PayNext palette. Axis, grid and tooltip colors
+// Recharts colors aligned with the dashboard palette. Axis, grid and tooltip colors
 // read theme CSS variables so charts follow dark/light mode.
 export const CHART_COLORS = {
   primary: '#f16825',
@@ -20,7 +20,7 @@ export const CHART_TOOLTIP_STYLE = {
 } as const;
 
 // Categorical series colors, fixed order (validated for CVD separation and contrast
-// against the light #ffffff and dark #0a1629 surfaces). Slot 1 is PayNext orange; slot 2 is
+// against the light #ffffff and dark #0a1629 surfaces). Slot 1 is orange; slot 2 is
 // Royal Blue (light) / Innovation Blue (dark) from the secondary palette.
 const SERIES_LIGHT = ['#f16825', '#1650a0', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
 const SERIES_DARK = ['#d85d21', '#499cd6', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'];

@@ -17,7 +17,7 @@ import type { ThreatHuntingDashboard } from '@/lib/wazuh/threat-hunting';
 const INDEX = 'wazuh-alerts-*';
 const EVENT_COLUMNS = ['agent.name', 'rule.description', 'rule.level', 'rule.id'];
 
-// Sequential ramp for rule levels: one hue (PayNext orange), dim for low levels, strong for high.
+// Sequential ramp for rule levels: one hue (orange), dim for low levels, strong for high.
 const LEVEL_RAMP = {
   light: ['#fde0d3', '#c0531d'],
   dark: ['#7a3a18', '#fcc3a6']

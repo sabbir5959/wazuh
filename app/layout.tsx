@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   title: PAYNEXT_BRAND.pageTitle,
   description: PAYNEXT_BRAND.pageDescription,
   applicationName: PAYNEXT_BRAND.platformName,
-  keywords: ['PayNext', 'SOC', 'Security Operations Center', 'Wazuh', 'SIEM']
+  keywords: ['SOC Dashboard', 'Security Operations Center', 'Wazuh', 'SIEM']
   // The tab icon comes from app/icon.svg (Next.js file convention).
 };
 

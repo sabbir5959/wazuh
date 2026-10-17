@@ -417,7 +417,7 @@ export function CommandCenter() {
 
   return (
     <PageFrame
-      eyebrow="PayNext SOC"
+      eyebrow="SOC Dashboard"
       title="Command Center"
       description="What needs attention right now, at a glance. Every number links to the events behind it."
       actions={

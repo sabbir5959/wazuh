@@ -16,11 +16,11 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // "white" is the foreground ink: white in dark mode, PayNext navy in light mode.
+        // "white" is the foreground ink: white in dark mode, navy in light mode.
         white: themed('ink'),
         slate: scale('slate', STEPS),
         brand: scale('brand', STEPS),
-        // PayNext secondary palette: Crimson Red, Vibrant Yellow, Royal Blue, Innovation Blue.
+        // Secondary palette: Crimson Red, Vibrant Yellow, Royal Blue, Innovation Blue.
         red: scale('red', STEPS),
         yellow: scale('yellow', STEPS),
         amber: scale('yellow', STEPS),
