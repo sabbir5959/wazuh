@@ -14,6 +14,7 @@ import {
   LifeBuoy,
   Network,
   Radar,
+  Users,
   Shield,
   Settings,
   Swords,
@@ -37,7 +38,8 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
   {
     label: 'Overview',
     items: [
-      { label: 'Overview', href: '/', description: 'SOC command center', icon: Gauge, exact: true }
+      { label: 'Overview', href: '/', description: 'SOC command center', icon: Gauge, exact: true },
+      { label: 'SOC Analysts', href: '/analyst', description: 'Shift handover and triage metrics', icon: Users, exact: true }
     ]
   },
   {

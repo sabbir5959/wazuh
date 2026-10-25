@@ -91,6 +91,7 @@ export type AgentRow = {
   os?: string;
   lastKeepalive?: string | null;
   registerDate?: string | null;
+  registerIp?: string;
   nodeName?: string;
   alertCount?: number | null;
   osName?: string;
@@ -105,6 +106,31 @@ export type AgentAlertCount = {
   critical: number;
   high: number;
   lastAlert: string | null;
+};
+
+export type AgentNetworkInterface = {
+  name: string;
+  mac?: string;
+  state?: string;
+  addresses: string[];
+};
+
+// Device inventory collected by the agent's syscollector module; null fields mean the scan has not reported them.
+export type AgentDevice = {
+  status: ApiMode;
+  message: string;
+  agentId: string;
+  hostname: string | null;
+  architecture: string | null;
+  osName: string | null;
+  kernel: string | null;
+  cpu: string | null;
+  cpuCores: number | null;
+  ramTotalKb: number | null;
+  boardSerial: string | null;
+  agentPackage: { name: string; version: string | null; installTime: string | null } | null;
+  interfaces: AgentNetworkInterface[];
+  scanTime: string | null;
 };
 
 export type AgentSummary = {

@@ -9,7 +9,7 @@ import { DeployAgentDrawer } from '@/components/agents/deploy-agent-drawer';
 import { LiveControls, useLiveRefresh } from '@/components/soc/live-controls';
 import { useApi } from '@/components/soc/use-api';
 import { timeAgo } from '@/lib/wazuh/priority';
-import type { AgentAlertCount, AgentRow, AgentStatus, AgentSummary, AlertRow, ApiMode, SeverityLabel, TimeRange } from '@/lib/wazuh/types';
+import type { AgentAlertCount, AgentDevice, AgentRow, AgentStatus, AgentSummary, AlertRow, ApiMode, SeverityLabel, TimeRange } from '@/lib/wazuh/types';
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
 const TIME_RANGES: TimeRange[] = ['1h', '6h', '24h', '7d'];
@@ -182,6 +182,76 @@ function DetailRow({ label, value, mono = false }: { label: string; value: strin
   );
 }
 
+// Syscollector reports times as ISO, "YYYY/MM/DD HH:MM:SS" (rpm, scans) or "YYYYMMDD" (Windows installers).
+function formatInventoryTime(value: string | null | undefined) {
+  if (!value?.trim()) return null;
+  const compact = value.match(/^(\d{4})(\d{2})(\d{2})$/);
+  const normalized = compact ? `${compact[1]}-${compact[2]}-${compact[3]}` : value.replace(/^(\d{4})\/(\d{2})\/(\d{2})\s+/, '$1-$2-$3T');
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return value;
+  return compact ? date.toLocaleDateString() : `${timeAgo(date.toISOString())} · ${date.toLocaleString()}`;
+}
+
+function formatRam(kb: number | null) {
+  if (!kb) return 'N/A';
+  const gb = kb / 1024 / 1024;
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(kb / 1024)} MB`;
+}
+
+function DeviceSection({ agentId }: { agentId: string }) {
+  const device = useApi<AgentDevice>(`/api/agents/device?${new URLSearchParams({ agent: agentId })}`, 0);
+  const data = device.data;
+
+  return (
+    <div>
+      <div className="mb-3 flex items-center justify-between">
+        <h4 className="text-base font-semibold text-white">Device</h4>
+        {data?.scanTime ? <span className="text-sm text-slate-500">Inventory scanned {formatInventoryTime(data.scanTime)?.split(' · ')[0]}</span> : null}
+      </div>
+      {device.initialLoading ? (
+        <div className="grid gap-2 sm:grid-cols-2">{[0, 1, 2, 3].map((index) => <Skeleton key={index} className="h-14" />)}</div>
+      ) : !data || data.status !== 'connected' ? (
+        <div className="rounded-md border border-white/10 bg-white/[0.03] px-4 py-5 text-center text-sm text-slate-500">{data?.message ?? device.error ?? 'Device inventory unavailable'}</div>
+      ) : !data.hostname && !data.cpu && !data.agentPackage && data.interfaces.length === 0 ? (
+        <div className="rounded-md border border-white/10 bg-white/[0.03] px-4 py-5 text-center text-sm text-slate-500">No inventory yet. The agent reports it after its first syscollector scan.</div>
+      ) : (
+        <div className="space-y-2">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <DetailRow label="Hostname" value={data.hostname ?? 'N/A'} mono />
+            <DetailRow label="Architecture" value={data.architecture ?? 'N/A'} />
+            <DetailRow label="OS release" value={data.osName ?? 'N/A'} />
+            <DetailRow label="Kernel" value={data.kernel ?? 'N/A'} />
+            <DetailRow label="CPU" value={data.cpu ? `${data.cpu}${data.cpuCores ? ` · ${data.cpuCores} cores` : ''}` : 'N/A'} />
+            <DetailRow label="Memory" value={formatRam(data.ramTotalKb)} />
+            <DetailRow label="Board serial" value={data.boardSerial ?? 'N/A'} mono />
+            <DetailRow
+              label="Agent installed on device"
+              value={data.agentPackage
+                ? `${formatInventoryTime(data.agentPackage.installTime) ?? 'Install time not recorded by package manager'}${data.agentPackage.version ? ` · ${data.agentPackage.name} ${data.agentPackage.version}` : ''}`
+                : 'Package not found in inventory'}
+            />
+          </div>
+          {data.interfaces.length ? (
+            <div className="rounded-md border border-white/10 bg-white/[0.03] px-4 py-2.5">
+              <div className="text-sm text-slate-500">Network interfaces</div>
+              <div className="mt-1 space-y-1">
+                {data.interfaces.map((iface) => (
+                  <div key={iface.name} className="flex flex-wrap items-baseline gap-x-3 text-sm">
+                    <span className="font-mono text-slate-200">{iface.name}</span>
+                    {iface.mac ? <span className="font-mono text-slate-400">{iface.mac}</span> : null}
+                    {iface.addresses.length ? <span className="font-mono text-slate-400">{iface.addresses.join(', ')}</span> : null}
+                    {iface.state ? <span className="text-slate-500">{iface.state}</span> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AgentDrawer({ agent, range, onClose }: { agent: AgentView; range: TimeRange; onClose: () => void }) {
   const recent = useApi<AlertsPayload>(`/api/alerts?${new URLSearchParams({ agent: agent.id, timeRange: range, pageSize: '10' })}`, 0);
 
@@ -213,9 +283,12 @@ function AgentDrawer({ agent, range, onClose }: { agent: AgentView; range: TimeR
             <DetailRow label="Wazuh version" value={`${shortVersion(agent.version)}${agent.outdated ? ' (older than manager)' : ''}`} />
             <DetailRow label="Groups" value={agent.groups?.length ? agent.groups.join(', ') : 'None'} />
             <DetailRow label="Cluster node" value={agent.nodeName ?? 'N/A'} />
-            <DetailRow label="Registered" value={agent.registerDate ? new Date(agent.registerDate).toLocaleDateString() : 'N/A'} />
+            <DetailRow label="Registered" value={agent.registerDate ? `${timeAgo(agent.registerDate)} · ${new Date(agent.registerDate).toLocaleString()}` : 'N/A'} />
+            <DetailRow label="Registered from IP" value={agent.registerIp ?? 'N/A'} mono />
             <DetailRow label={`Alerts (${range})`} value={agent.alerts ? `${agent.alerts.count.toLocaleString()} · ${agent.alerts.critical} critical · ${agent.alerts.high} high` : '0'} />
           </div>
+
+          <DeviceSection agentId={agent.id} />
 
           <div>
             <div className="mb-3 flex items-center justify-between">

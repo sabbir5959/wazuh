@@ -1,4 +1,4 @@
-import type { AgentRow, AgentSummary, AgentStatus, ClusterNode } from './types';
+import type { AgentDevice, AgentNetworkInterface, AgentRow, AgentSummary, AgentStatus, ClusterNode } from './types';
 import { buildBasicAuthHeader, buildBearerAuthHeader, requestJson } from './http-client';
 
 export type ManagerRequestResult<T> = {
@@ -148,6 +148,7 @@ function mapAgentItem(item: Record<string, unknown>): AgentRow {
     groups,
     lastKeepalive: realDate(optionalString(item, ['lastKeepAlive', 'lastKeepalive'])),
     registerDate: realDate(optionalString(item, ['dateAdd'])),
+    registerIp: optionalString(item, ['registerIP']),
     nodeName: optionalString(item, ['node_name']),
     alertCount: null
   };
@@ -243,6 +244,113 @@ export async function getAgentsSummary(): Promise<AgentSummary> {
     pending: countStatus('pending'),
     items
   };
+}
+
+type SyscollectorResponse = { data?: { affected_items?: Array<Record<string, unknown>> } };
+
+function emptyDevice(agentId: string, status: AgentDevice['status'], message: string): AgentDevice {
+  return {
+    status,
+    message,
+    agentId,
+    hostname: null,
+    architecture: null,
+    osName: null,
+    kernel: null,
+    cpu: null,
+    cpuCores: null,
+    ramTotalKb: null,
+    boardSerial: null,
+    agentPackage: null,
+    interfaces: [],
+    scanTime: null
+  };
+}
+
+function nested(source: Record<string, unknown> | undefined, key: string) {
+  const value = source?.[key];
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
+}
+
+function optionalNumber(source: Record<string, unknown> | undefined, key: string) {
+  const value = Number(source?.[key]);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export async function getAgentDevice(agentId: string): Promise<AgentDevice> {
+  if (!isConfigured()) {
+    return emptyDevice(agentId, 'demo', 'Demo / Not Connected');
+  }
+
+  const base = `/syscollector/${agentId}`;
+  // Each inventory section is independent; a missing scan for one should not hide the others.
+  const [osResult, hardwareResult, packagesResult, ifaceResult, addrResult] = await Promise.allSettled([
+    requestManager<SyscollectorResponse>(`${base}/os`),
+    requestManager<SyscollectorResponse>(`${base}/hardware`),
+    requestManager<SyscollectorResponse>(`${base}/packages?search=wazuh&limit=20`),
+    requestManager<SyscollectorResponse>(`${base}/netiface?limit=100`),
+    requestManager<SyscollectorResponse>(`${base}/netaddr?limit=200`)
+  ]);
+  const items = (result: PromiseSettledResult<ManagerRequestResult<SyscollectorResponse>>) =>
+    result.status === 'fulfilled' ? result.value.data.data?.affected_items ?? [] : [];
+
+  const results = [osResult, hardwareResult, packagesResult, ifaceResult, addrResult];
+  if (results.every((result) => result.status === 'rejected')) {
+    throw new Error('Manager syscollector unavailable');
+  }
+
+  const device = emptyDevice(agentId, 'connected', 'Device inventory loaded');
+
+  const os = items(osResult)[0];
+  if (os) {
+    const osInfo = nested(os, 'os');
+    device.hostname = optionalString(os, ['hostname']) ?? null;
+    device.architecture = optionalString(os, ['architecture']) ?? null;
+    device.osName = [optionalString(osInfo ?? {}, ['name']), optionalString(osInfo ?? {}, ['version'])].filter(Boolean).join(' ') || null;
+    device.kernel = [optionalString(os, ['sysname']), optionalString(os, ['release'])].filter(Boolean).join(' ') || null;
+    device.scanTime = optionalString(nested(os, 'scan') ?? {}, ['time']) ?? null;
+  }
+
+  const hardware = items(hardwareResult)[0];
+  if (hardware) {
+    const cpu = nested(hardware, 'cpu');
+    device.cpu = optionalString(cpu ?? {}, ['name']) ?? null;
+    device.cpuCores = optionalNumber(cpu, 'cores');
+    device.ramTotalKb = optionalNumber(nested(hardware, 'ram'), 'total');
+    const serial = optionalString(hardware, ['board_serial']);
+    device.boardSerial = serial && serial !== ' ' ? serial : null;
+  }
+
+  const agentPackage = items(packagesResult).find((item) => /wazuh[\s-]agent/i.test(String(item.name ?? '')));
+  if (agentPackage) {
+    device.agentPackage = {
+      name: String(agentPackage.name),
+      version: optionalString(agentPackage, ['version']) ?? null,
+      installTime: optionalString(agentPackage, ['install_time']) ?? null
+    };
+  }
+
+  const addressesByIface = new Map<string, string[]>();
+  for (const address of items(addrResult)) {
+    const iface = optionalString(address, ['iface']);
+    const value = optionalString(address, ['address']);
+    if (!iface || !value) continue;
+    addressesByIface.set(iface, [...(addressesByIface.get(iface) ?? []), value]);
+  }
+  device.interfaces = items(ifaceResult)
+    .map((iface): AgentNetworkInterface => {
+      const name = optionalString(iface, ['name']) ?? 'unknown';
+      const mac = optionalString(iface, ['mac']);
+      return {
+        name,
+        mac: mac && mac !== '00:00:00:00:00:00' ? mac : undefined,
+        state: optionalString(iface, ['state']),
+        addresses: addressesByIface.get(name) ?? []
+      };
+    })
+    .filter((iface) => iface.name !== 'lo' && !/loopback/i.test(iface.name));
+
+  return device;
 }
 
 export type AgentDeployConfig = {
