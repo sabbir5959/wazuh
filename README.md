@@ -49,11 +49,7 @@ The local API routes are under `app/api/`: `/api/health`, `/api/alerts`, `/api/s
 
 ## Configuration
 
-Copy `.env.example` to `.env.local` in the project root, then set the Wazuh endpoints and credentials:
-
-```bash
-cp -n .env.example .env.local
-```
+Create `.env.local` in the project root and set the Wazuh endpoints and credentials:
 
 ```dotenv
 WAZUH_MANAGER_URL=https://your-manager:55000
@@ -100,10 +96,10 @@ npm run lint
 Docker Compose builds the production Next.js standalone output and runs it as a non-root user. It also starts an SSH tunnel sidecar for the Wazuh Indexer at `172.17.106.6:9200`, so you do not need to open a separate tunnel terminal. The app reaches the Indexer through that sidecar. Wazuh API settings from `.env.local` are passed to the app at runtime; secrets and SSH keys are excluded from Git and the Docker build context.
 
 ```bash
-cp .env.example .env.local   # Skip if .env.local already exists; keep your local credentials.
-# Edit .env.local and add your Wazuh endpoints and credentials.
-cp .env.docker.example .env
-# Edit .env with the absolute paths to your SSH private key and known_hosts file.
+# .env.local must contain your Wazuh endpoints and credentials (see Configuration).
+# .env must contain the absolute paths to your SSH private key and known_hosts file:
+#   SSH_PRIVATE_KEY_PATH=/home/your-user/.ssh/id_ed25519
+#   SSH_KNOWN_HOSTS_PATH=/home/your-user/.ssh/known_hosts
 docker compose up --build -d
 ```
 
