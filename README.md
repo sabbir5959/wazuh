@@ -100,6 +100,8 @@ Docker Compose builds the production Next.js standalone output and runs it as a 
 # .env must contain the absolute paths to your SSH private key and known_hosts file:
 #   SSH_PRIVATE_KEY_PATH=/home/your-user/.ssh/id_ed25519
 #   SSH_KNOWN_HOSTS_PATH=/home/your-user/.ssh/known_hosts
+#   MAXMIND_ACCOUNT_ID=123456
+#   MAXMIND_LICENSE_KEY=your-license-key
 docker compose up --build -d
 ```
 
@@ -120,6 +122,16 @@ docker compose down
 ```
 
 The `Dockerfile`, `compose.yaml`, and `.dockerignore` define the production image, local Compose service, and files excluded from the build context. `next.config.mjs` enables Next.js standalone output for the production image.
+
+## GeoIP enrichment
+
+Public source and destination IPs are enriched with country, region, city, latitude/longitude and ASN/organization from the free MaxMind GeoLite2 City and ASN databases. Lookups happen in the dashboard (`/api/geoip`), so they work for old and new events without changing Wazuh. Private IPs are shown as "Internal network".
+
+1. Create a free account at [maxmind.com](https://www.maxmind.com/en/geolite2/signup) and generate a license key (Account → Manage License Keys).
+2. Add `MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` to the project-root `.env`.
+3. Run `docker compose up --build -d`. The `geoipupdate` container downloads the databases into the shared `geoip` volume and refreshes them every 72 hours; the app picks up new files within 5 minutes.
+
+For `npm run dev`, download `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` into a folder and set `GEOIP_DB_DIR=/path/to/folder` in `.env.local`. Without the databases the dashboard still works; location details are simply not shown.
 
 ## Project structure
 

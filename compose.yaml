@@ -34,6 +34,18 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  # Downloads MaxMind GeoLite2 City + ASN databases and refreshes them every 72 hours.
+  geoipupdate:
+    image: ghcr.io/maxmind/geoipupdate:v7.1.1
+    environment:
+      GEOIPUPDATE_ACCOUNT_ID: ${MAXMIND_ACCOUNT_ID:?Set MAXMIND_ACCOUNT_ID in .env}
+      GEOIPUPDATE_LICENSE_KEY: ${MAXMIND_LICENSE_KEY:?Set MAXMIND_LICENSE_KEY in .env}
+      GEOIPUPDATE_EDITION_IDS: GeoLite2-City GeoLite2-ASN
+      GEOIPUPDATE_FREQUENCY: "72"
+    volumes:
+      - geoip:/usr/share/GeoIP
+    restart: unless-stopped
+
   app:
     build:
       context: .
@@ -45,9 +57,15 @@ services:
       PORT: "3000"
       HOSTNAME: 0.0.0.0
       WAZUH_INDEXER_URL: https://indexer-tunnel:9200
+      GEOIP_DB_DIR: /usr/share/GeoIP
+    volumes:
+      - geoip:/usr/share/GeoIP:ro
     ports:
       - "3000:3000"
     depends_on:
       indexer-tunnel:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  geoip:

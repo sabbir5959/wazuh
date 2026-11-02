@@ -9,6 +9,7 @@ import { PageFrame } from '@/components/soc/page-frame';
 import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import { LiveControls, useLiveRefresh } from '@/components/soc/live-controls';
 import { useApi } from '@/components/soc/use-api';
+import { geoPlace, useGeo } from '@/components/soc/geo';
 import { alertPriority, timeAgo } from '@/lib/wazuh/priority';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme';
 import { compactNumber } from '@/components/charts/viz';
@@ -384,10 +385,14 @@ export function CommandCenter() {
       .slice(0, 10);
   }, [critical.data, high.data]);
 
+  const sourceGeo = useGeo((sourceIps.data?.items ?? []).map((row) => row.sourceIp)).items;
   const sourceRows: RankRow[] = (sourceIps.data?.items ?? []).map((row) => ({
     key: row.sourceIp,
     label: row.sourceIp,
-    sub: `${row.ruleCount ?? 0} rules · ${row.destinationIpCount ?? 0} destinations`,
+    sub: [
+      sourceGeo[row.sourceIp] ? [geoPlace(sourceGeo[row.sourceIp]), sourceGeo[row.sourceIp].org].filter(Boolean).join(' · ') : '',
+      `${row.ruleCount ?? 0} rules · ${row.destinationIpCount ?? 0} destinations`
+    ].filter(Boolean).join(' · '),
     count: row.alertCount,
     severity: row.highestSeverity,
     href: `/network?${new URLSearchParams({ timeRange: range, sourceIp: row.sourceIp })}`

@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { IpIntelligence } from './geo';
 
 export function EventDetailDrawer({
   open,
@@ -37,6 +38,7 @@ export function EventDetailDrawer({
                 <div className="mt-1 text-sm text-slate-200">{field.value}</div>
               </div>
             ))}
+            <IpIntelligence rawEvent={rawEvent} />
           </div>
           <div className="rounded-md border border-white/10 bg-slate-950/60 p-4">
             <div className="text-sm text-brand-300">Raw Wazuh event</div>

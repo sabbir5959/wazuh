@@ -20,3 +20,6 @@ pnpm-debug.log*
 
 # OS/editor files
 .DS_Store
+
+# GeoIP databases (downloaded, licensed per MaxMind EULA)
+*.mmdb

@@ -9,6 +9,8 @@ import { PageFrame } from '@/components/soc/page-frame';
 import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import { LiveControls, useLiveRefresh } from '@/components/soc/live-controls';
 import { useApi } from '@/components/soc/use-api';
+import { GeoLabel, useGeo } from '@/components/soc/geo';
+import type { GeoInfo } from '@/lib/wazuh/geoip';
 import { timeAgo } from '@/lib/wazuh/priority';
 import type { CountRow, ConversationRow, NetworkDestinationRow, NetworkPortRow, NetworkSourceRow, NetworkSummary } from '@/lib/wazuh/network-analytics';
 import type { AlertRow, ApiMode, SeverityLabel, TimeRange } from '@/lib/wazuh/types';
@@ -135,11 +137,12 @@ function TrafficChart({ points, range }: { points: NetworkSummary['timeline']; r
   );
 }
 
-function IpTable({ rows, kind, onSelect, range }: {
+function IpTable({ rows, kind, onSelect, range, geo }: {
   rows: Array<NetworkSourceRow | NetworkDestinationRow>;
   kind: 'source' | 'destination';
   onSelect: (ip: string) => void;
   range: TimeRange;
+  geo: Record<string, GeoInfo>;
 }) {
   if (rows.length === 0) return <Empty message={`No ${kind} IPs in this range.`} />;
   return (
@@ -163,6 +166,7 @@ function IpTable({ rows, kind, onSelect, range }: {
                   <span className={`h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOT[row.severity]}`} title={`Highest severity: ${row.severity}`} />
                   {row.ip}
                 </button>
+                <GeoLabel geo={geo[row.ip]} className="ml-4 max-w-[16rem] text-sm text-slate-500" />
               </td>
               <td className="px-3 py-2.5 text-right tabular-nums">{row.count.toLocaleString()}</td>
               <td className="px-3 py-2.5 text-right tabular-nums text-slate-400">{percent(row.denied, row.count)}</td>
@@ -181,7 +185,7 @@ function IpTable({ rows, kind, onSelect, range }: {
   );
 }
 
-function ScannerList({ rows, onSelect }: { rows: NetworkSourceRow[]; onSelect: (ip: string) => void }) {
+function ScannerList({ rows, onSelect, geo }: { rows: NetworkSourceRow[]; onSelect: (ip: string) => void; geo: Record<string, GeoInfo> }) {
   if (rows.length === 0) return <Empty message="No source touched 10 or more ports in this range." />;
   return (
     <div className="space-y-2">
@@ -189,6 +193,7 @@ function ScannerList({ rows, onSelect }: { rows: NetworkSourceRow[]; onSelect: (
         <button key={row.ip} type="button" onClick={() => onSelect(row.ip)} className="flex w-full items-center justify-between gap-3 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2.5 text-left transition hover:border-brand-500/30">
           <div className="min-w-0">
             <div className="font-mono text-sm text-white">{row.ip}</div>
+            <GeoLabel geo={geo[row.ip]} />
             <div className="mt-0.5 text-sm text-slate-500">{row.destinations.toLocaleString()} hosts · {row.count.toLocaleString()} events · {percent(row.denied, row.count)} blocked</div>
           </div>
           <div className="shrink-0 text-right">
@@ -324,6 +329,12 @@ export function NetworkPage() {
   const network = useApi<NetworkPayload>(ready ? `/api/network?${query}` : null, live.tick);
   const loading = !ready || network.initialLoading;
   const summary = network.data?.summary ?? null;
+  const geo = useGeo([
+    ...(summary?.topSources ?? []).map((row) => row.ip),
+    ...(summary?.topDestinations ?? []).map((row) => row.ip),
+    ...(summary?.scanners ?? []).map((row) => row.ip),
+    ...(network.data?.items ?? []).flatMap((row) => [row.sourceIp, row.destinationIp])
+  ]).items;
 
   const setFilter = (key: keyof Filters, value: string) => setFilters((current) => ({ ...current, [key]: current[key] === value ? '' : value }));
   const activeFilters = (Object.entries(filters) as Array<[keyof Filters, string]>).filter(([, value]) => value);
@@ -388,18 +399,18 @@ export function NetworkPage() {
       <section className="grid gap-5 xl:grid-cols-2">
         <div className={PANEL}>
           <PanelTitle title="Top sources" subtitle="Click an IP to focus the whole page on it" />
-          {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topSources ?? []} kind="source" onSelect={(ip) => setFilter('sourceIp', ip)} range={range} />}
+          {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topSources ?? []} kind="source" onSelect={(ip) => setFilter('sourceIp', ip)} range={range} geo={geo} />}
         </div>
         <div className={PANEL}>
           <PanelTitle title="Top destinations" subtitle="Most targeted hosts" />
-          {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topDestinations ?? []} kind="destination" onSelect={(ip) => setFilter('destinationIp', ip)} range={range} />}
+          {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topDestinations ?? []} kind="destination" onSelect={(ip) => setFilter('destinationIp', ip)} range={range} geo={geo} />}
         </div>
       </section>
 
       <section className="grid gap-5 lg:grid-cols-3">
         <div className={PANEL}>
           <PanelTitle title="Possible port scanners" subtitle="Sources that touched 10+ distinct ports" />
-          {loading ? <Skeleton className="h-64" /> : <ScannerList rows={summary?.scanners ?? []} onSelect={(ip) => setFilter('sourceIp', ip)} />}
+          {loading ? <Skeleton className="h-64" /> : <ScannerList rows={summary?.scanners ?? []} onSelect={(ip) => setFilter('sourceIp', ip)} geo={geo} />}
         </div>
         <div className={PANEL}>
           <PanelTitle title="Top destination ports" subtitle="Which services are being reached" />
@@ -464,11 +475,12 @@ export function NetworkPage() {
                       <td className="whitespace-nowrap py-2.5 pl-5 pr-3 text-slate-400" title={new Date(row.time).toLocaleString()}>{timeAgo(row.time)}</td>
                       <td className="whitespace-nowrap px-3 py-2.5 font-mono text-sm">
                         {row.sourceIp}{row.sourcePort ? <span className="text-slate-500">:{row.sourcePort}</span> : null}
-                        {country ? <div className="font-sans text-sm text-slate-500">{country}</div> : null}
+                        {geo[row.sourceIp] ? <GeoLabel geo={geo[row.sourceIp]} className="max-w-[16rem] text-sm text-slate-500" /> : country ? <div className="font-sans text-sm text-slate-500">{country}</div> : null}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 font-mono text-sm">
                         {row.destinationIp}{row.destinationPort ? <span className="text-slate-400">:{row.destinationPort}</span> : null}
                         {row.destinationPort && WELL_KNOWN_PORTS[row.destinationPort] ? <div className="font-sans text-sm text-slate-500">{WELL_KNOWN_PORTS[row.destinationPort]}</div> : null}
+                        <GeoLabel geo={geo[row.destinationIp]} className="max-w-[16rem] text-sm text-slate-500" />
                       </td>
                       <td className="px-3 py-2.5 text-slate-400">{row.protocol ?? '—'}</td>
                       <td className="px-3 py-2.5">
