@@ -3,6 +3,7 @@ import { buildAlertQuery, normalizeText } from './query-builder';
 import { mapAlertDocument } from './alert-transform';
 import { requestIndexer } from './indexer-client';
 import { severityLabelFromLevel } from './severity';
+import { rangeClause } from './time-window';
 
 type SearchHit = { _source?: Record<string, unknown> };
 
@@ -330,7 +331,7 @@ export async function getMitreModuleData({ filters, page, pageSize }: ModuleQuer
 
 export async function getVulnerabilityModuleData({ filters, page, pageSize }: ModuleQueryContext): Promise<ModulePageResult<AlertRow, any>> {
   const vulnerabilityFilters = filters as AlertFilters & { cve?: string; package?: string; os?: string; status?: string };
-  const filter: Record<string, unknown>[] = [{ range: { 'vulnerability.detected_at': { gte: `now-${filters.timeRange ?? '24h'}`, lte: 'now' } } }];
+  const filter: Record<string, unknown>[] = [rangeClause('vulnerability.detected_at', filters)];
   const append = (clause: Record<string, unknown> | undefined) => { if (clause) filter.push(clause); };
   append(moduleTextClause(['vulnerability.id', 'vulnerability.cve'], vulnerabilityFilters.cve ?? ''));
   append(moduleTextClause(['vulnerability.package.name', 'package.name'], vulnerabilityFilters.package ?? ''));

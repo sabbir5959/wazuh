@@ -6,13 +6,13 @@ import type { LucideIcon } from 'lucide-react';
 import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2, Clock, Plus, Search, Server, Users, WifiOff, X } from 'lucide-react';
 import { PageFrame } from '@/components/soc/page-frame';
 import { DeployAgentDrawer } from '@/components/agents/deploy-agent-drawer';
-import { LiveControls, useLiveRefresh } from '@/components/soc/live-controls';
+import { TimeControls, usePageTime } from '@/components/soc/live-controls';
+import { describeRange, type TimeBounds } from '@/lib/discover/date-math';
 import { useApi } from '@/components/soc/use-api';
 import { timeAgo } from '@/lib/wazuh/priority';
-import type { AgentAlertCount, AgentDevice, AgentRow, AgentStatus, AgentSummary, AlertRow, ApiMode, SeverityLabel, TimeRange } from '@/lib/wazuh/types';
+import type { AgentAlertCount, AgentDevice, AgentRow, AgentStatus, AgentSummary, AlertRow, ApiMode, SeverityLabel } from '@/lib/wazuh/types';
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
-const TIME_RANGES: TimeRange[] = ['1h', '6h', '24h', '7d'];
 
 const STATUS_STYLE: Record<AgentStatus, { label: string; dot: string; badge: string }> = {
   active: { label: 'Active', dot: 'bg-emerald-400', badge: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' },
@@ -252,8 +252,8 @@ function DeviceSection({ agentId }: { agentId: string }) {
   );
 }
 
-function AgentDrawer({ agent, range, onClose }: { agent: AgentView; range: TimeRange; onClose: () => void }) {
-  const recent = useApi<AlertsPayload>(`/api/alerts?${new URLSearchParams({ agent: agent.id, timeRange: range, pageSize: '10' })}`, 0);
+function AgentDrawer({ agent, range, timeQuery, onClose }: { agent: AgentView; range: TimeBounds; timeQuery: string | null; onClose: () => void }) {
+  const recent = useApi<AlertsPayload>(timeQuery ? `/api/alerts?${timeQuery}&${new URLSearchParams({ agent: agent.id, pageSize: '10' })}` : null, 0);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -285,7 +285,7 @@ function AgentDrawer({ agent, range, onClose }: { agent: AgentView; range: TimeR
             <DetailRow label="Cluster node" value={agent.nodeName ?? 'N/A'} />
             <DetailRow label="Registered" value={agent.registerDate ? `${timeAgo(agent.registerDate)} · ${new Date(agent.registerDate).toLocaleString()}` : 'N/A'} />
             <DetailRow label="Registered from IP" value={agent.registerIp ?? 'N/A'} mono />
-            <DetailRow label={`Alerts (${range})`} value={agent.alerts ? `${agent.alerts.count.toLocaleString()} · ${agent.alerts.critical} critical · ${agent.alerts.high} high` : '0'} />
+            <DetailRow label={`Alerts (${describeRange(range)})`} value={agent.alerts ? `${agent.alerts.count.toLocaleString()} · ${agent.alerts.critical} critical · ${agent.alerts.high} high` : '0'} />
           </div>
 
           <DeviceSection agentId={agent.id} />
@@ -293,14 +293,14 @@ function AgentDrawer({ agent, range, onClose }: { agent: AgentView; range: TimeR
           <div>
             <div className="mb-3 flex items-center justify-between">
               <h4 className="text-base font-semibold text-white">Latest alerts</h4>
-              <Link href={`/alerts?${new URLSearchParams({ agent: agent.id, timeRange: range })}`} className="inline-flex items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
+              <Link href={`/alerts?${new URLSearchParams({ agent: agent.id, ...range })}`} className="inline-flex items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
                 Open all alerts <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
             {recent.initialLoading ? (
               <div className="space-y-2">{[0, 1, 2].map((index) => <Skeleton key={index} className="h-14" />)}</div>
             ) : (recent.data?.items ?? []).length === 0 ? (
-              <div className="rounded-md border border-white/10 bg-white/[0.03] px-4 py-5 text-center text-sm text-slate-500">No alerts from this agent in the last {range}.</div>
+              <div className="rounded-md border border-white/10 bg-white/[0.03] px-4 py-5 text-center text-sm text-slate-500">No alerts from this agent in {describeRange(range).toLowerCase()}.</div>
             ) : (
               <div className="space-y-2">
                 {recent.data?.items.map((alert, index) => (
@@ -323,7 +323,6 @@ function AgentDrawer({ agent, range, onClose }: { agent: AgentView; range: TimeR
 }
 
 export function AgentsPage() {
-  const [range, setRange] = useState<TimeRange>('24h');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [osFilter, setOsFilter] = useState('');
   const [groupFilter, setGroupFilter] = useState('');
@@ -332,11 +331,12 @@ export function AgentsPage() {
   const [selected, setSelected] = useState<AgentView | null>(null);
   const [deployOpen, setDeployOpen] = useState(false);
 
-  const live = useLiveRefresh();
-  const tick = live.tick;
+  const time = usePageTime();
+  const tick = time.tick;
+  const range = describeRange(time.range);
 
   const summary = useApi<AgentSummary>('/api/agents', tick);
-  const counts = useApi<AlertCountsPayload>(`/api/agents/alerts?timeRange=${range}`, tick);
+  const counts = useApi<AlertCountsPayload>(time.timeQuery ? `/api/agents/alerts?${time.timeQuery}` : null, tick);
 
   const agents = useMemo<AgentView[]>(() => {
     const items = summary.data?.items ?? [];
@@ -416,9 +416,9 @@ export function AgentsPage() {
               <Plus className="h-4 w-4" />
               Deploy new agent
             </button>
-            <LiveControls ranges={TIME_RANGES} range={range} onRangeChange={setRange} live={live} refreshing={refreshing} />
+            <TimeControls time={time} refreshing={refreshing} />
           </div>
-          <div className="text-sm text-slate-500">Alert counts cover the last {range} · updated {summary.data?.updatedAt ? new Date(summary.data.updatedAt).toLocaleTimeString() : '—'}</div>
+          <div className="text-sm text-slate-500">Alert counts cover {range.toLowerCase()} · updated {summary.data?.updatedAt ? new Date(summary.data.updatedAt).toLocaleTimeString() : '—'}</div>
         </div>
       }
     >
@@ -501,7 +501,7 @@ export function AgentsPage() {
                   <SortHeader label="Version" sortKey="version" sort={sort} onSort={onSort} />
                   <th className="px-3 py-2 font-medium ">Groups</th>
                   <SortHeader label="Last seen" sortKey="lastSeen" sort={sort} onSort={onSort} />
-                  <SortHeader label={`Alerts ${range}`} sortKey="alerts" sort={sort} onSort={onSort} className="pr-5 text-right" />
+                  <SortHeader label="Alerts" sortKey="alerts" sort={sort} onSort={onSort} className="pr-5 text-right" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
@@ -547,7 +547,7 @@ export function AgentsPage() {
         </div>
       </section>
 
-      {selected ? <AgentDrawer agent={selected} range={range} onClose={() => setSelected(null)} /> : null}
+      {selected ? <AgentDrawer agent={selected} range={time.range} timeQuery={time.timeQuery} onClose={() => setSelected(null)} /> : null}
       {deployOpen ? <DeployAgentDrawer onClose={() => setDeployOpen(false)} /> : null}
     </PageFrame>
   );

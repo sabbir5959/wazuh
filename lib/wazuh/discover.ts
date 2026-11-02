@@ -1,5 +1,8 @@
 import type { NextRequest } from 'next/server';
 import { requestIndexer } from './indexer-client';
+import { isIsoDate, pickInterval } from './time-window';
+
+export { pickInterval };
 
 export const DISCOVER_INDICES = ['wazuh-alerts-*', 'wazuh-archives-*'] as const;
 export type DiscoverIndex = (typeof DISCOVER_INDICES)[number];
@@ -18,43 +21,7 @@ export type DiscoverQuery = {
   filters: DiscoverFilter[];
 };
 
-// Histogram intervals in ascending size; "auto" picks the first that yields <= ~60 buckets.
-const INTERVALS = [
-  { value: '1s', ms: 1e3, label: 'second', kind: 'fixed' },
-  { value: '5s', ms: 5e3, label: '5 seconds', kind: 'fixed' },
-  { value: '10s', ms: 1e4, label: '10 seconds', kind: 'fixed' },
-  { value: '30s', ms: 3e4, label: '30 seconds', kind: 'fixed' },
-  { value: '1m', ms: 6e4, label: 'minute', kind: 'fixed' },
-  { value: '5m', ms: 3e5, label: '5 minutes', kind: 'fixed' },
-  { value: '10m', ms: 6e5, label: '10 minutes', kind: 'fixed' },
-  { value: '30m', ms: 18e5, label: '30 minutes', kind: 'fixed' },
-  { value: '1h', ms: 36e5, label: 'hour', kind: 'fixed' },
-  { value: '3h', ms: 108e5, label: '3 hours', kind: 'fixed' },
-  { value: '12h', ms: 432e5, label: '12 hours', kind: 'fixed' },
-  { value: '1d', ms: 864e5, label: 'day', kind: 'calendar' },
-  { value: '1w', ms: 6048e5, label: 'week', kind: 'calendar' },
-  { value: '1M', ms: 2592e6, label: 'month', kind: 'calendar' },
-  { value: '1y', ms: 31536e6, label: 'year', kind: 'calendar' }
-] as const;
-
 export const INTERVAL_OPTIONS = ['auto', '1m', '1h', '1d', '1w', '1M', '1y'] as const;
-type Interval = (typeof INTERVALS)[number];
-
-export function pickInterval(requested: string, spanMs: number): Interval & { scaled: boolean } {
-  const auto = INTERVALS.find((item) => spanMs / item.ms <= 60) ?? INTERVALS[INTERVALS.length - 1];
-  const chosen = INTERVALS.find((item) => item.value === requested);
-  if (!chosen) return { ...auto, scaled: false };
-  // Like Discover, scale up an interval that would produce too many buckets.
-  if (spanMs / chosen.ms > 1000) {
-    const scaled = INTERVALS.find((item) => spanMs / item.ms <= 1000) ?? INTERVALS[INTERVALS.length - 1];
-    return { ...scaled, scaled: true };
-  }
-  return { ...chosen, scaled: false };
-}
-
-function isIsoDate(value: string | null): value is string {
-  return Boolean(value && /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value)));
-}
 
 export function isValidField(field: string) {
   return FIELD_PATTERN.test(field);

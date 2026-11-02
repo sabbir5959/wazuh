@@ -9,6 +9,7 @@ import { EventTable } from '@/components/soc/event-table';
 import { FilterBar } from '@/components/soc/filter-bar';
 import { MetricCard } from '@/components/soc/metric-card';
 import { PageFrame } from '@/components/soc/page-frame';
+import { TimeControls, usePageTime } from '@/components/soc/live-controls';
 import type { AlertRow } from '@/lib/wazuh/types';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme';
 
@@ -36,7 +37,6 @@ type ApiState<T> = {
 };
 
 type MitreFilters = {
-  timeRange: string;
   severity: string;
   agent: string;
   hostname: string;
@@ -48,7 +48,6 @@ type MitreFilters = {
 };
 
 const DEFAULT_FILTERS: MitreFilters = {
-  timeRange: '24h',
   severity: 'all',
   agent: '',
   hostname: '',
@@ -59,9 +58,8 @@ const DEFAULT_FILTERS: MitreFilters = {
   techniqueId: ''
 };
 
-function buildQuery(filters: MitreFilters, page = 1, pageSize = 20) {
-  const params = new URLSearchParams();
-  params.set('timeRange', filters.timeRange);
+function buildQuery(filters: MitreFilters, timeQuery: string, page = 1, pageSize = 20) {
+  const params = new URLSearchParams(timeQuery);
   params.set('severity', filters.severity);
   params.set('page', String(page));
   params.set('pageSize', String(pageSize));
@@ -89,6 +87,8 @@ function getMitreFields(row: AlertRow) {
 
 export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
   const [filters, setFilters] = useState<MitreFilters>(DEFAULT_FILTERS);
+  const time = usePageTime({ defaultRefreshSeconds: 0 });
+  const timeQuery = time.timeQuery;
   const [summary, setSummary] = useState<MitreSummary | null>(null);
   const [events, setEvents] = useState<AlertRow[]>([]);
   const [summaryStatus, setSummaryStatus] = useState<ApiState<never> | null>(null);
@@ -97,11 +97,12 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
   const [selected, setSelected] = useState<AlertRow | null>(null);
 
   useEffect(() => {
+    if (!timeQuery) return;
     const controller = new AbortController();
     async function load() {
       setLoading(true);
       try {
-        const query = buildQuery(filters, 1, eventsOnly ? 50 : 20);
+        const query = buildQuery(filters, timeQuery!, 1, eventsOnly ? 50 : 20);
         const [summaryResponse, eventsResponse] = await Promise.all([
           fetch(`/api/mitre?${query}`, { cache: 'no-store', signal: controller.signal }),
           fetch(`/api/mitre/events?${query}`, { cache: 'no-store', signal: controller.signal })
@@ -126,10 +127,9 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
     }
     void load();
     return () => controller.abort();
-  }, [filters, eventsOnly]);
+  }, [filters, eventsOnly, timeQuery]);
 
   const fields = [
-    { label: 'Time Range', value: filters.timeRange, options: ['15m', '1h', '6h', '24h', '7d'].map((value) => ({ label: value, value })), onChange: (value: string) => setFilters((current) => ({ ...current, timeRange: value })) },
     { label: 'Severity', value: filters.severity, options: ['all', 'critical', 'high', 'medium', 'low'].map((value) => ({ label: value, value })), onChange: (value: string) => setFilters((current) => ({ ...current, severity: value })) },
     { label: 'Agent', value: filters.agent, placeholder: 'pso-siem-dc', onChange: (value: string) => setFilters((current) => ({ ...current, agent: value })) },
     { label: 'Rule', value: filters.ruleId, placeholder: '64508', onChange: (value: string) => setFilters((current) => ({ ...current, ruleId: value })) },
@@ -152,7 +152,7 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
 
   if (!loading && (summaryStatus?.status === 'error' || eventsStatus?.status === 'error')) {
     return (
-      <PageFrame eyebrow="Security Detection" title="MITRE ATT&CK" description="Wazuh-backed ATT&CK mapping from real alert fields.">
+      <PageFrame eyebrow="Security Detection" title="MITRE ATT&CK" description="Wazuh-backed ATT&CK mapping from real alert fields." actions={<TimeControls time={time} refreshing={loading} />}>
         <EmptyState title="MITRE data unavailable" description={summaryStatus?.message ?? eventsStatus?.message ?? 'The connected Wazuh environment did not return ATT&CK-mapped alerts for the selected time range.'} />
       </PageFrame>
     );
@@ -161,7 +161,7 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
   const emptyMitre = !loading && !summary?.total;
 
   return (
-    <PageFrame eyebrow="Security Detection" title="MITRE ATT&CK" description="Real ATT&CK-mapped Wazuh alerts with tactics, techniques, and related events." actions={<div className="rounded-lg border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-400"><div className="text-sm text-brand-300">Last refresh</div><div className="mt-2 text-slate-200">{summaryStatus?.updatedAt ? new Date(summaryStatus.updatedAt).toLocaleString() : 'Loading'}</div></div>}>
+    <PageFrame eyebrow="Security Detection" title="MITRE ATT&CK" description="Real ATT&CK-mapped Wazuh alerts with tactics, techniques, and related events." actions={<div className="flex flex-col items-start gap-2 xl:items-end"><TimeControls time={time} refreshing={loading} /><div className="text-sm text-slate-500">Updated {summaryStatus?.updatedAt ? new Date(summaryStatus.updatedAt).toLocaleTimeString() : '—'}</div></div>}>
       <FilterBar fields={fields as never} />
 
       {loading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading ATT&CK-mapped alerts from Wazuh Indexer…</div> : null}

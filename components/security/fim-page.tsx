@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Activity, RefreshCw, FileText, Folder, PlusCircle, MinusCircle, PencilLine, Users } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, BarChart, Bar } from 'recharts';
 import { PageFrame } from '@/components/soc/page-frame';
+import { TimeControls, usePageTime } from '@/components/soc/live-controls';
 import { MetricCard } from '@/components/soc/metric-card';
 import { FilterBar } from '@/components/soc/filter-bar';
 import { EventTable } from '@/components/soc/event-table';
@@ -37,7 +38,6 @@ type ApiState<T> = {
 };
 
 type FimFilters = {
-  timeRange: string;
   severity: string;
   agent: string;
   hostname: string;
@@ -49,7 +49,6 @@ type FimFilters = {
 };
 
 const DEFAULT_FILTERS: FimFilters = {
-  timeRange: '24h',
   severity: 'all',
   agent: '',
   hostname: '',
@@ -60,9 +59,8 @@ const DEFAULT_FILTERS: FimFilters = {
   user: ''
 };
 
-function buildQuery(filters: FimFilters, page = 1, pageSize = 20) {
-  const params = new URLSearchParams();
-  params.set('timeRange', filters.timeRange);
+function buildQuery(filters: FimFilters, timeQuery: string, page = 1, pageSize = 20) {
+  const params = new URLSearchParams(timeQuery);
   params.set('severity', filters.severity);
   params.set('page', String(page));
   params.set('pageSize', String(pageSize));
@@ -118,6 +116,8 @@ function severityTone(value: string) {
 
 export function FimDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
   const [filters, setFilters] = useState<FimFilters>(DEFAULT_FILTERS);
+  const time = usePageTime({ defaultRefreshSeconds: 0 });
+  const timeQuery = time.timeQuery;
   const [summary, setSummary] = useState<FimSummary | null>(null);
   const [events, setEvents] = useState<AlertRow[]>([]);
   const [summaryStatus, setSummaryStatus] = useState<ApiState<never> | null>(null);
@@ -126,12 +126,13 @@ export function FimDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
   const [selected, setSelected] = useState<AlertRow | null>(null);
 
   useEffect(() => {
+    if (!timeQuery) return;
     const controller = new AbortController();
 
     async function load() {
       setLoading(true);
       try {
-        const query = buildQuery(filters, 1, eventsOnly ? 50 : 20);
+        const query = buildQuery(filters, timeQuery!, 1, eventsOnly ? 50 : 20);
         const [summaryResponse, eventsResponse] = await Promise.all([
           fetch(`/api/fim?${query}`, { cache: 'no-store', signal: controller.signal }),
           fetch(`/api/fim/events?${query}`, { cache: 'no-store', signal: controller.signal })
@@ -161,10 +162,9 @@ export function FimDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
 
     void load();
     return () => controller.abort();
-  }, [filters, eventsOnly]);
+  }, [filters, eventsOnly, timeQuery]);
 
   const fields = [
-    { label: 'Time Range', value: filters.timeRange, options: ['15m', '1h', '6h', '24h', '7d'].map((value) => ({ label: value, value })), onChange: (value: string) => setFilters((current) => ({ ...current, timeRange: value })) },
     { label: 'Severity', value: filters.severity, options: ['all', 'critical', 'high', 'medium', 'low'].map((value) => ({ label: value, value })), onChange: (value: string) => setFilters((current) => ({ ...current, severity: value })) },
     { label: 'Agent', value: filters.agent, placeholder: 'jump-host', onChange: (value: string) => setFilters((current) => ({ ...current, agent: value })) },
     { label: 'Rule', value: filters.ruleId, placeholder: '550', onChange: (value: string) => setFilters((current) => ({ ...current, ruleId: value })) },
@@ -207,14 +207,14 @@ export function FimDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
 
   if (!loading && (summaryStatus?.status === 'error' || eventsStatus?.status === 'error')) {
     return (
-      <PageFrame eyebrow="Security Detection" title="File Integrity Monitoring" description="Wazuh-backed file integrity activity and change tracking.">
+      <PageFrame eyebrow="Security Detection" title="File Integrity Monitoring" description="Wazuh-backed file integrity activity and change tracking." actions={<TimeControls time={time} refreshing={loading} />}>
         <EmptyState title="FIM data unavailable" description={summaryStatus?.message ?? eventsStatus?.message ?? 'The connected Wazuh environment did not return file integrity monitoring records for the selected time range.'} />
       </PageFrame>
     );
   }
 
   return (
-    <PageFrame eyebrow="Security Detection" title="File Integrity Monitoring" description="Wazuh-backed file integrity monitoring with real syscheck events." actions={<div className="rounded-lg border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-400"><div className="text-sm text-brand-300">Last refresh</div><div className="mt-2 text-slate-200">{summaryStatus?.updatedAt ? new Date(summaryStatus.updatedAt).toLocaleString() : 'Loading'}</div></div>}>
+    <PageFrame eyebrow="Security Detection" title="File Integrity Monitoring" description="Wazuh-backed file integrity monitoring with real syscheck events." actions={<div className="flex flex-col items-start gap-2 xl:items-end"><TimeControls time={time} refreshing={loading} /><div className="text-sm text-slate-500">Updated {summaryStatus?.updatedAt ? new Date(summaryStatus.updatedAt).toLocaleTimeString() : '—'}</div></div>}>
       <FilterBar fields={fields as never} />
 
       {loading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading FIM events from Wazuh Indexer…</div> : null}

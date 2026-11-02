@@ -7,7 +7,8 @@ import { Activity, AlertTriangle, ArrowRight, Bug, FolderTree, Shield, ShieldAle
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { PageFrame } from '@/components/soc/page-frame';
 import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
-import { LiveControls, useLiveRefresh } from '@/components/soc/live-controls';
+import { TimeControls, formatTimeTick, usePageTime } from '@/components/soc/live-controls';
+import { describeRange } from '@/lib/discover/date-math';
 import { useApi } from '@/components/soc/use-api';
 import { geoPlace, useGeo } from '@/components/soc/geo';
 import { alertPriority, timeAgo } from '@/lib/wazuh/priority';
@@ -22,13 +23,11 @@ import type {
   KpiSummary,
   SeverityBucket,
   SeverityLabel,
-  TimeRange,
   TopAgentRow,
   TopRuleRow,
   TopSourceIpRow
 } from '@/lib/wazuh/types';
 
-const TIME_RANGES: TimeRange[] = ['15m', '1h', '6h', '24h', '7d'];
 
 // Wazuh normally indexes alerts continuously; a longer silence usually means the pipeline is broken.
 const STALE_INGESTION_MINUTES = 30;
@@ -56,13 +55,6 @@ type HealthPayload = HealthResponse;
 
 function formatNumber(value: number | null | undefined) {
   return value == null ? '—' : value.toLocaleString();
-}
-
-function formatTick(value: string, range: TimeRange) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  if (range === '7d') return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
 function alertsHref(params: Record<string, string>) {
@@ -140,11 +132,11 @@ function KpiCard({ label, value, hint, icon: Icon, href, tone, loading }: {
   );
 }
 
-function TrendPanel({ points, range, loading }: { points: AlertTrendPoint[]; range: TimeRange; loading: boolean }) {
+function TrendPanel({ points, linkParams, spanMs, loading }: { points: AlertTrendPoint[]; linkParams: Record<string, string>; spanMs: number; loading: boolean }) {
   const peak = points.reduce((max, point) => Math.max(max, point.count), 0);
   return (
     <div className={PANEL}>
-      <SectionHeader title="Alert volume" subtitle={peak ? `Peak ${peak.toLocaleString()} alerts per interval` : 'Alerts over the selected time range'} href={alertsHref({ timeRange: range })} />
+      <SectionHeader title="Alert volume" subtitle={peak ? `Peak ${peak.toLocaleString()} alerts per interval` : 'Alerts over the selected time range'} href={alertsHref(linkParams)} />
       <div className="h-[260px]">
         {loading ? (
           <Skeleton className="h-full" />
@@ -160,7 +152,7 @@ function TrendPanel({ points, range, loading }: { points: AlertTrendPoint[]; ran
                 </linearGradient>
               </defs>
               <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
-              <XAxis dataKey="time" tickFormatter={(value) => formatTick(value, range)} tick={{ fill: CHART_COLORS.axis, fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={32} />
+              <XAxis dataKey="time" tickFormatter={(value) => formatTimeTick(value, spanMs)} tick={{ fill: CHART_COLORS.axis, fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={32} />
               <YAxis allowDecimals={false} tick={{ fill: CHART_COLORS.axis, fontSize: 12 }} tickLine={false} axisLine={false} width={48} tickFormatter={compactNumber} />
               <Tooltip
                 cursor={{ stroke: CHART_COLORS.cursor }}
@@ -177,7 +169,7 @@ function TrendPanel({ points, range, loading }: { points: AlertTrendPoint[]; ran
   );
 }
 
-function SeverityPanel({ buckets, range, loading }: { buckets: SeverityBucket[]; range: TimeRange; loading: boolean }) {
+function SeverityPanel({ buckets, linkParams, loading }: { buckets: SeverityBucket[]; linkParams: Record<string, string>; loading: boolean }) {
   const total = buckets.reduce((sum, bucket) => sum + bucket.value, 0);
   return (
     <div className={PANEL}>
@@ -190,7 +182,7 @@ function SeverityPanel({ buckets, range, loading }: { buckets: SeverityBucket[];
             const value = buckets.find((bucket) => bucket.label === label)?.value ?? 0;
             const share = total ? (value / total) * 100 : 0;
             return (
-              <Link key={label} href={label === 'critical' ? `/alerts/critical?timeRange=${range}` : alertsHref({ timeRange: range, severity: label })} className="block rounded-md px-3 py-2 transition hover:bg-white/[0.04]">
+              <Link key={label} href={label === 'critical' ? `/alerts/critical?${new URLSearchParams(linkParams)}` : alertsHref({ ...linkParams, severity: label })} className="block rounded-md px-3 py-2 transition hover:bg-white/[0.04]">
                 <div className="flex items-center justify-between text-sm">
                   <span className="flex items-center gap-2 text-slate-200">
                     <span className={`h-2.5 w-2.5 rounded-full ${SEVERITY_STYLE[label].bar}`} />
@@ -355,24 +347,25 @@ function ModuleTile({ label, description, href, icon: Icon, total, loading }: {
 }
 
 export function CommandCenter() {
-  const [range, setRange] = useState<TimeRange>('24h');
+  const time = usePageTime();
   const [selected, setSelected] = useState<AlertRow | null>(null);
 
-  const live = useLiveRefresh();
-  const tick = live.tick;
+  const tick = time.tick;
+  const linkParams = time.linkParams;
 
-  const q = `timeRange=${range}`;
+  // Every windowed panel waits for the browser to resolve the time range.
+  const windowed = (path: string, extra = '') => (time.timeQuery ? `${path}?${time.timeQuery}${extra}` : null);
   const health = useApi<HealthPayload>('/api/health', tick);
-  const stats = useApi<StatsPayload>(`/api/stats?${q}`, tick);
+  const stats = useApi<StatsPayload>(windowed('/api/stats'), tick);
   const agents = useApi<AgentSummary>('/api/agents', tick);
-  const critical = useApi<ListPayload<AlertRow>>(`/api/alerts?${q}&severity=critical&pageSize=25`, tick);
-  const high = useApi<ListPayload<AlertRow>>(`/api/alerts?${q}&severity=high&pageSize=25`, tick);
-  const sourceIps = useApi<ListPayload<TopSourceIpRow>>(`/api/top-source-ips?${q}`, tick);
-  const rules = useApi<ListPayload<TopRuleRow>>(`/api/top-rules?${q}`, tick);
-  const fim = useApi<ModulePayload>(`/api/fim?${q}&pageSize=1`, tick);
-  const malware = useApi<ModulePayload>(`/api/malware?${q}&pageSize=1`, tick);
-  const mitre = useApi<ModulePayload>(`/api/mitre?${q}&pageSize=1`, tick);
-  const vulns = useApi<ModulePayload>(`/api/vulnerabilities?${q}&pageSize=1`, tick);
+  const critical = useApi<ListPayload<AlertRow>>(windowed('/api/alerts', '&severity=critical&pageSize=25'), tick);
+  const high = useApi<ListPayload<AlertRow>>(windowed('/api/alerts', '&severity=high&pageSize=25'), tick);
+  const sourceIps = useApi<ListPayload<TopSourceIpRow>>(windowed('/api/top-source-ips'), tick);
+  const rules = useApi<ListPayload<TopRuleRow>>(windowed('/api/top-rules'), tick);
+  const fim = useApi<ModulePayload>(windowed('/api/fim', '&pageSize=1'), tick);
+  const malware = useApi<ModulePayload>(windowed('/api/malware', '&pageSize=1'), tick);
+  const mitre = useApi<ModulePayload>(windowed('/api/mitre', '&pageSize=1'), tick);
+  const vulns = useApi<ModulePayload>(windowed('/api/vulnerabilities', '&pageSize=1'), tick);
   const latest = useApi<ListPayload<AlertRow>>('/api/alerts?timeRange=7d&pageSize=1', tick);
 
   const refreshing = [health, stats, agents, critical, high, sourceIps, rules].some((section) => section.loading);
@@ -395,7 +388,7 @@ export function CommandCenter() {
     ].filter(Boolean).join(' · '),
     count: row.alertCount,
     severity: row.highestSeverity,
-    href: `/network?${new URLSearchParams({ timeRange: range, sourceIp: row.sourceIp })}`
+    href: `/network?${new URLSearchParams({ ...linkParams, sourceIp: row.sourceIp })}`
   }));
   const ruleRows: RankRow[] = (rules.data?.items ?? []).map((row) => ({
     key: row.ruleId,
@@ -403,7 +396,7 @@ export function CommandCenter() {
     sub: `Rule ${row.ruleId} · max level ${row.highestLevel ?? 'N/A'}`,
     count: row.count,
     severity: row.highestLevel != null ? (row.highestLevel >= 12 ? 'critical' : row.highestLevel >= 8 ? 'high' : row.highestLevel >= 4 ? 'medium' : 'low') : undefined,
-    href: alertsHref({ timeRange: range, ruleId: row.ruleId })
+    href: alertsHref({ ...linkParams, ruleId: row.ruleId })
   }));
   const agentRows: RankRow[] = (stats.data?.topAgents ?? []).map((row) => ({
     key: row.agent,
@@ -411,7 +404,7 @@ export function CommandCenter() {
     sub: `${row.ruleCount ?? 0} distinct rules`,
     count: row.alertCount,
     severity: row.highestSeverity,
-    href: alertsHref({ timeRange: range, agent: row.agent })
+    href: alertsHref({ ...linkParams, agent: row.agent })
   }));
 
   const notConfigured = health.data?.status === 'demo';
@@ -427,7 +420,7 @@ export function CommandCenter() {
       description="What needs attention right now, at a glance. Every number links to the events behind it."
       actions={
         <div className="flex flex-col items-start gap-3 xl:items-end">
-          <LiveControls ranges={TIME_RANGES} range={range} onRangeChange={setRange} live={live} refreshing={refreshing} />
+          <TimeControls time={time} refreshing={refreshing} />
           <div className="flex flex-wrap items-center gap-2">
             <StatusPill label="Manager" status={health.data?.manager.status} />
             <StatusPill label="Indexer" status={health.data?.indexer.status} />
@@ -469,9 +462,9 @@ export function CommandCenter() {
       ) : null}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <KpiCard label="Total alerts" value={formatNumber(kpis?.totalAlerts)} hint={`Last ${range}`} icon={Activity} href={alertsHref({ timeRange: range })} tone="border-brand-500/20 bg-brand-500/10 text-brand-200" loading={stats.initialLoading} />
-        <KpiCard label="Critical" value={formatNumber(kpis?.critical)} hint="Level 12–15" icon={ShieldAlert} href={`/alerts/critical?timeRange=${range}`} tone="border-red-500/20 bg-red-500/10 text-red-300" loading={stats.initialLoading} />
-        <KpiCard label="High" value={formatNumber(kpis?.high)} hint="Level 8–11" icon={AlertTriangle} href={alertsHref({ timeRange: range, severity: 'high' })} tone="border-orange-500/20 bg-orange-500/10 text-orange-300" loading={stats.initialLoading} />
+        <KpiCard label="Total alerts" value={formatNumber(kpis?.totalAlerts)} hint={describeRange(time.range)} icon={Activity} href={alertsHref(linkParams)} tone="border-brand-500/20 bg-brand-500/10 text-brand-200" loading={stats.initialLoading} />
+        <KpiCard label="Critical" value={formatNumber(kpis?.critical)} hint="Level 12–15" icon={ShieldAlert} href={`/alerts/critical?${new URLSearchParams(linkParams)}`} tone="border-red-500/20 bg-red-500/10 text-red-300" loading={stats.initialLoading} />
+        <KpiCard label="High" value={formatNumber(kpis?.high)} hint="Level 8–11" icon={AlertTriangle} href={alertsHref({ ...linkParams, severity: 'high' })} tone="border-orange-500/20 bg-orange-500/10 text-orange-300" loading={stats.initialLoading} />
         <KpiCard
           label="Active agents"
           value={agents.data?.active != null ? `${agents.data.active.toLocaleString()}${agents.data.total != null ? ` / ${agents.data.total.toLocaleString()}` : ''}` : formatNumber(kpis?.activeAgents)}
@@ -493,8 +486,8 @@ export function CommandCenter() {
       </section>
 
       <section className="grid gap-5 xl:grid-cols-[1.7fr_1fr]">
-        <TrendPanel points={stats.data?.alertTrend ?? []} range={range} loading={stats.initialLoading} />
-        <SeverityPanel buckets={stats.data?.severityDistribution ?? []} range={range} loading={stats.initialLoading} />
+        <TrendPanel points={stats.data?.alertTrend ?? []} linkParams={linkParams} spanMs={time.spanMs} loading={stats.initialLoading} />
+        <SeverityPanel buckets={stats.data?.severityDistribution ?? []} linkParams={linkParams} loading={stats.initialLoading} />
       </section>
 
       <section className="grid gap-5 xl:grid-cols-[1.7fr_1fr]">
@@ -509,7 +502,7 @@ export function CommandCenter() {
       </section>
 
       <section>
-        <h2 className="mb-3 text-base font-semibold text-white">Detection modules · last {range}</h2>
+        <h2 className="mb-3 text-base font-semibold text-white">Detection modules · {describeRange(time.range)}</h2>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <ModuleTile label="File Integrity" description="Added, modified, deleted files" href="/fim" icon={FolderTree} total={fim.data?.total ?? null} loading={fim.initialLoading} />
           <ModuleTile label="Malware" description="YARA, rootcheck, suspicious" href="/malware" icon={Bug} total={malware.data?.total ?? null} loading={malware.initialLoading} />

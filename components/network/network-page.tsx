@@ -7,18 +7,18 @@ import { Activity, ArrowRight, Ban, CheckCircle2, Globe2, Network, Search, Serve
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { PageFrame } from '@/components/soc/page-frame';
 import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
-import { LiveControls, useLiveRefresh } from '@/components/soc/live-controls';
+import { TimeControls, formatTimeTick, usePageTime } from '@/components/soc/live-controls';
+import { describeRange } from '@/lib/discover/date-math';
 import { useApi } from '@/components/soc/use-api';
 import { ANONYMIZER_BADGE, AnonymizerBadge, GeoLabel, flag, useGeo } from '@/components/soc/geo';
 import type { GeoInfo } from '@/lib/wazuh/geoip';
 import { timeAgo } from '@/lib/wazuh/priority';
 import type { CountRow, ConversationRow, GeoGroupRow, NetworkDestinationRow, NetworkPortRow, NetworkSourceRow, NetworkSummary, SourceGeography } from '@/lib/wazuh/network-analytics';
-import type { AlertRow, ApiMode, SeverityLabel, TimeRange } from '@/lib/wazuh/types';
+import type { AlertRow, ApiMode, SeverityLabel } from '@/lib/wazuh/types';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
 import { compactNumber } from '@/components/charts/viz';
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
-const TIME_RANGES: TimeRange[] = ['15m', '1h', '6h', '24h', '7d'];
 const ALLOWED_COLOR = CHART_COLORS.navy;
 const BLOCKED_COLOR = STATUS_COLORS.critical;
 
@@ -55,13 +55,6 @@ function formatNumber(value: number | null | undefined) {
 
 function percent(part: number, whole: number) {
   return whole ? `${Math.round((part / whole) * 100)}%` : '0%';
-}
-
-function formatTick(value: string, range: TimeRange) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  if (range === '7d') return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
 function portLabel(port: string) {
@@ -124,13 +117,13 @@ function BarList({ rows, onSelect, format = (key) => key, color = 'bg-brand-400/
   );
 }
 
-function TrafficChart({ points, range }: { points: NetworkSummary['timeline']; range: TimeRange }) {
+function TrafficChart({ points, spanMs }: { points: NetworkSummary['timeline']; spanMs: number }) {
   if (points.length === 0) return <div className="flex h-full items-center justify-center text-sm text-slate-500">No network events in this time range.</div>;
   return (
     <ResponsiveContainer width="100%" height="100%">
       <AreaChart data={points} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
         <CartesianGrid stroke={CHART_COLORS.grid} vertical={false} />
-        <XAxis dataKey="time" tickFormatter={(value) => formatTick(value, range)} tick={{ fill: CHART_COLORS.axis, fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={32} />
+        <XAxis dataKey="time" tickFormatter={(value) => formatTimeTick(value, spanMs)} tick={{ fill: CHART_COLORS.axis, fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={32} />
         <YAxis allowDecimals={false} tick={{ fill: CHART_COLORS.axis, fontSize: 12 }} tickLine={false} axisLine={false} width={48} tickFormatter={compactNumber} />
         <Tooltip
           cursor={{ stroke: CHART_COLORS.cursor }}
@@ -146,11 +139,11 @@ function TrafficChart({ points, range }: { points: NetworkSummary['timeline']; r
   );
 }
 
-function IpTable({ rows, kind, onSelect, range, geo }: {
+function IpTable({ rows, kind, onSelect, linkParams, geo }: {
   rows: Array<NetworkSourceRow | NetworkDestinationRow>;
   kind: 'source' | 'destination';
   onSelect: (ip: string) => void;
-  range: TimeRange;
+  linkParams: Record<string, string>;
   geo: Record<string, GeoInfo>;
 }) {
   if (rows.length === 0) return <Empty message={`No ${kind} IPs in this range.`} />;
@@ -182,7 +175,7 @@ function IpTable({ rows, kind, onSelect, range, geo }: {
               <td className="px-3 py-2.5 text-right tabular-nums text-slate-400">{('destinations' in row ? row.destinations : row.sources).toLocaleString()}</td>
               <td className="px-3 py-2.5 text-right tabular-nums text-slate-400">{row.ports.toLocaleString()}</td>
               <td className="py-2.5 pl-3 pr-5 text-right">
-                <Link href={`/alerts?${new URLSearchParams({ [kind === 'source' ? 'sourceIp' : 'destinationIp']: row.ip, timeRange: range })}`} className="text-sm text-slate-500 hover:text-brand-300" title="Open in Alerts">
+                <Link href={`/alerts?${new URLSearchParams({ [kind === 'source' ? 'sourceIp' : 'destinationIp']: row.ip, ...linkParams })}`} className="text-sm text-slate-500 hover:text-brand-300" title="Open in Alerts">
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </td>
@@ -402,17 +395,14 @@ function FilterForm({ filters, onApply, protocols, actions }: { filters: Filters
 }
 
 export function NetworkPage() {
-  const [range, setRange] = useState<TimeRange>('24h');
+  const time = usePageTime();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState<AlertRow | null>(null);
-  const live = useLiveRefresh();
 
   // Pivots from other pages arrive as query-string filters.
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
-    const rangeParam = query.get('timeRange') as TimeRange | null;
-    if (rangeParam && TIME_RANGES.includes(rangeParam)) setRange(rangeParam);
     setFilters({
       sourceIp: query.get('sourceIp') ?? '',
       destinationIp: query.get('destinationIp') ?? '',
@@ -425,20 +415,22 @@ export function NetworkPage() {
 
   // Keep the URL shareable: whatever the analyst is looking at can be pasted to a colleague.
   useEffect(() => {
-    if (!ready) return;
-    const params = new URLSearchParams({ timeRange: range });
+    if (!ready || !time.ready) return;
+    const params = new URLSearchParams(time.linkParams);
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
     window.history.replaceState(null, '', `${window.location.pathname}?${params}`);
-  }, [ready, range, filters]);
+  }, [ready, time.ready, time.range, filters]);
 
   const query = useMemo(() => {
-    const params = new URLSearchParams({ timeRange: range, pageSize: '25' });
+    if (!ready || !time.timeQuery) return null;
+    const params = new URLSearchParams(time.timeQuery);
+    params.set('pageSize', '25');
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
     return params.toString();
-  }, [range, filters]);
+  }, [ready, time.timeQuery, filters]);
 
-  const network = useApi<NetworkPayload>(ready ? `/api/network?${query}` : null, live.tick);
-  const geography = useApi<GeographyPayload>(ready ? `/api/network/geo?${query}` : null, live.tick);
+  const network = useApi<NetworkPayload>(query ? `/api/network?${query}` : null, time.tick);
+  const geography = useApi<GeographyPayload>(query ? `/api/network/geo?${query}` : null, time.tick);
   const loading = !ready || network.initialLoading;
   const summary = network.data?.summary ?? null;
   const geo = useGeo([
@@ -459,7 +451,7 @@ export function NetworkPage() {
       description="Firewall and network telemetry from Palo Alto, Cisco FTD and Wazuh agents: who is talking to whom, on which ports, and what got blocked."
       actions={
         <div className="flex flex-col items-start gap-2 xl:items-end">
-          <LiveControls ranges={TIME_RANGES} range={range} onRangeChange={setRange} live={live} refreshing={network.loading} />
+          <TimeControls time={time} refreshing={network.loading} />
           <div className="text-sm text-slate-500">Updated {network.data?.updatedAt ? new Date(network.data.updatedAt).toLocaleTimeString() : '—'}</div>
         </div>
       }
@@ -484,7 +476,7 @@ export function NetworkPage() {
       ) : null}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <KpiCard label="Network events" value={formatNumber(summary?.total)} hint={`Last ${range}`} icon={Activity} tone="border-brand-500/20 bg-brand-500/10 text-brand-200" loading={loading} />
+        <KpiCard label="Network events" value={formatNumber(summary?.total)} hint={describeRange(time.range)} icon={Activity} tone="border-brand-500/20 bg-brand-500/10 text-brand-200" loading={loading} />
         <KpiCard label="Blocked" value={formatNumber(summary?.denied)} hint={summary ? `${percent(summary.denied, summary.total)} of traffic` : undefined} icon={Ban} tone="border-red-500/20 bg-red-500/10 text-red-300" loading={loading} />
         <KpiCard label="Allowed" value={formatNumber(summary ? allowed : null)} hint={summary ? `${percent(allowed, summary.total)} of traffic` : undefined} icon={CheckCircle2} tone="border-emerald-500/20 bg-emerald-500/10 text-emerald-300" loading={loading} />
         <KpiCard label="Unique sources" value={formatNumber(summary?.uniqueSources)} hint="Approximate" icon={Globe2} tone="border-white/10 bg-white/[0.03] text-slate-300" loading={loading} />
@@ -494,7 +486,7 @@ export function NetworkPage() {
       <section className="grid gap-5 xl:grid-cols-[1.7fr_1fr]">
         <div className={PANEL}>
           <PanelTitle title="Traffic over time" subtitle="Blocked vs allowed connections" />
-          <div className="h-[260px]">{loading ? <Skeleton className="h-full" /> : <TrafficChart points={summary?.timeline ?? []} range={range} />}</div>
+          <div className="h-[260px]">{loading ? <Skeleton className="h-full" /> : <TrafficChart points={summary?.timeline ?? []} spanMs={time.spanMs} />}</div>
         </div>
         <div className={PANEL}>
           <PanelTitle title="Firewall verdicts" subtitle="Click to filter" />
@@ -511,11 +503,11 @@ export function NetworkPage() {
       <section className="grid gap-5 xl:grid-cols-2">
         <div className={PANEL}>
           <PanelTitle title="Top sources" subtitle="Click an IP to focus the whole page on it" />
-          {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topSources ?? []} kind="source" onSelect={(ip) => setFilter('sourceIp', ip)} range={range} geo={geo} />}
+          {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topSources ?? []} kind="source" onSelect={(ip) => setFilter('sourceIp', ip)} linkParams={time.linkParams} geo={geo} />}
         </div>
         <div className={PANEL}>
           <PanelTitle title="Top destinations" subtitle="Most targeted hosts" />
-          {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topDestinations ?? []} kind="destination" onSelect={(ip) => setFilter('destinationIp', ip)} range={range} geo={geo} />}
+          {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topDestinations ?? []} kind="destination" onSelect={(ip) => setFilter('destinationIp', ip)} linkParams={time.linkParams} geo={geo} />}
         </div>
       </section>
 
@@ -558,7 +550,7 @@ export function NetworkPage() {
             <h2 className="flex items-center gap-2 text-base font-semibold text-white"><Network className="h-4 w-4 text-brand-300" /> Recent network events</h2>
             <p className="mt-0.5 text-sm text-slate-500">Latest 25 matching events · click a row for full details</p>
           </div>
-          <Link href={`/alerts?${new URLSearchParams({ timeRange: range, ...(filters.sourceIp ? { sourceIp: filters.sourceIp } : {}) })}`} className="inline-flex shrink-0 items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
+          <Link href={`/alerts?${new URLSearchParams({ ...time.linkParams, ...(filters.sourceIp ? { sourceIp: filters.sourceIp } : {}) })}`} className="inline-flex shrink-0 items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
             Open in Alerts <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>

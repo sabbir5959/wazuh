@@ -1,6 +1,7 @@
 import type { AlertFilters, AlertRow, SeverityLabel } from './types';
 import { DESTINATION_IP_FIELDS, DESTINATION_PORT_FIELDS, SOURCE_IP_FIELDS, anyTermClause, buildAlertQuery } from './query-builder';
-import { TREND_INTERVAL, requestIndexer } from './indexer-client';
+import { requestIndexer } from './indexer-client';
+import { histogramFor } from './time-window';
 import { mapAlertDocument } from './alert-transform';
 import { severityLabelFromLevel } from './severity';
 import { lookupIps } from './geoip';
@@ -113,7 +114,7 @@ function buildAggregations(filters: NetworkFilters) {
 
   return {
     timeline: {
-      date_histogram: { field: 'timestamp', fixed_interval: TREND_INTERVAL[filters.timeRange ?? '24h'], min_doc_count: 0 },
+      date_histogram: histogramFor(filters).date_histogram,
       aggs: { denied: { filter: DENY_CLAUSE } }
     },
     denied: { filter: DENY_CLAUSE },

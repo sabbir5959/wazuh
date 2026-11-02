@@ -5,6 +5,7 @@ import { ShieldAlert } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { EmptyState } from '@/components/soc/empty-state';
 import { PageFrame } from '@/components/soc/page-frame';
+import { TimeControls, usePageTime } from '@/components/soc/live-controls';
 import { FilterBar } from '@/components/soc/filter-bar';
 import { MetricCard } from '@/components/soc/metric-card';
 import { EventTable } from '@/components/soc/event-table';
@@ -25,13 +26,12 @@ type VulnerabilitySummary = {
 
 type ApiState<T> = { status: 'connected' | 'demo' | 'error'; message: string; updatedAt: string; total: number; summary?: VulnerabilitySummary; items?: T[] };
 
-type VulnerabilityFilters = { timeRange: string; severity: string; agent: string; hostname: string; cve: string; package: string; os: string; status: string };
+type VulnerabilityFilters = { severity: string; agent: string; hostname: string; cve: string; package: string; os: string; status: string };
 
-const DEFAULT_FILTERS: VulnerabilityFilters = { timeRange: '24h', severity: 'all', agent: '', hostname: '', cve: '', package: '', os: '', status: '' };
+const DEFAULT_FILTERS: VulnerabilityFilters = { severity: 'all', agent: '', hostname: '', cve: '', package: '', os: '', status: '' };
 
-function buildQuery(filters: VulnerabilityFilters, page = 1, pageSize = 20) {
-  const params = new URLSearchParams();
-  params.set('timeRange', filters.timeRange);
+function buildQuery(filters: VulnerabilityFilters, timeQuery: string, page = 1, pageSize = 20) {
+  const params = new URLSearchParams(timeQuery);
   params.set('severity', filters.severity);
   params.set('page', String(page));
   params.set('pageSize', String(pageSize));
@@ -41,17 +41,20 @@ function buildQuery(filters: VulnerabilityFilters, page = 1, pageSize = 20) {
 
 export function VulnerabilitiesPage() {
   const [filters, setFilters] = useState<VulnerabilityFilters>(DEFAULT_FILTERS);
+  const time = usePageTime({ defaultRefreshSeconds: 0 });
+  const timeQuery = time.timeQuery;
   const [summary, setSummary] = useState<VulnerabilitySummary | null>(null);
   const [status, setStatus] = useState<ApiState<AlertRow> | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<AlertRow | null>(null);
 
   useEffect(() => {
+    if (!timeQuery) return;
     const controller = new AbortController();
     async function load() {
       setLoading(true);
       try {
-        const query = buildQuery(filters);
+        const query = buildQuery(filters, timeQuery!);
         const response = await fetch(`/api/vulnerabilities?${query}`, { cache: 'no-store', signal: controller.signal });
         const payload = await response.json();
         if (controller.signal.aborted) return;
@@ -68,10 +71,9 @@ export function VulnerabilitiesPage() {
     }
     void load();
     return () => controller.abort();
-  }, [filters]);
+  }, [filters, timeQuery]);
 
   const fields = [
-    { label: 'Time Range', value: filters.timeRange, options: ['15m', '1h', '6h', '24h', '7d'].map((value) => ({ label: value, value })), onChange: (value: string) => setFilters((current) => ({ ...current, timeRange: value })) },
     { label: 'Severity', value: filters.severity, options: ['all', 'critical', 'high', 'medium', 'low'].map((value) => ({ label: value, value })), onChange: (value: string) => setFilters((current) => ({ ...current, severity: value })) },
     { label: 'CVE', value: filters.cve, placeholder: 'CVE-2024-...', onChange: (value: string) => setFilters((current) => ({ ...current, cve: value })) },
     { label: 'Package', value: filters.package, placeholder: 'openssl', onChange: (value: string) => setFilters((current) => ({ ...current, package: value })) },
@@ -94,7 +96,7 @@ export function VulnerabilitiesPage() {
   ];
 
   return (
-    <PageFrame eyebrow="Security Detection" title="Vulnerability Detection" description="Wazuh-backed vulnerability tracking and exposure monitoring.">
+    <PageFrame eyebrow="Security Detection" title="Vulnerability Detection" description="Wazuh-backed vulnerability tracking and exposure monitoring." actions={<div className="flex flex-col items-start gap-2 xl:items-end"><TimeControls time={time} refreshing={loading} /><div className="text-sm text-slate-500">Updated {status?.updatedAt ? new Date(status.updatedAt).toLocaleTimeString() : '—'}</div></div>}>
       <FilterBar fields={fields as never} />
 
       {loading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading vulnerability state from Wazuh Indexer…</div> : null}

@@ -1,11 +1,12 @@
 import type { AlertFilters } from './types';
-import { normalizeFilters, normalizeSeverity, normalizeText, normalizeTimeRange } from './query-builder';
+import { normalizeFilters, normalizeSeverity, normalizeText } from './query-builder';
+import { parseTimeWindow } from './time-window';
 import type { NextRequest } from 'next/server';
 
 export function parseAlertFilters(request: NextRequest): AlertFilters {
   const params = request.nextUrl.searchParams;
   return normalizeFilters({
-    timeRange: normalizeTimeRange(params.get('timeRange')),
+    ...parseTimeWindow(params),
     severity: normalizeSeverity(params.get('severity')),
     product: normalizeText(params.get('product')),
     sourceIp: normalizeText(params.get('sourceIp')),

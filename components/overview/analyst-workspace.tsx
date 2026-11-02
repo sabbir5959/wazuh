@@ -1,19 +1,19 @@
 "use client";
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import Link from 'next/link';
 import { Activity, AlertTriangle, ShieldAlert, Users } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { PageFrame } from '@/components/soc/page-frame';
-import { LiveControls, useLiveRefresh } from '@/components/soc/live-controls';
+import { TimeControls, usePageTime } from '@/components/soc/live-controls';
+import { describeRange } from '@/lib/discover/date-math';
 import { useApi } from '@/components/soc/use-api';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme';
-import type { AlertRow, AlertTrendPoint, SeverityBucket, TimeRange } from '@/lib/wazuh/types';
+import type { AlertRow, AlertTrendPoint, SeverityBucket } from '@/lib/wazuh/types';
 
 type Stats = { status: string; updatedAt: string; kpis: { totalAlerts: number | null; critical: number | null; high: number | null; medium: number | null; low: number | null }; alertTrend: AlertTrendPoint[]; severityDistribution: SeverityBucket[] };
 type Alerts = { status: string; items: AlertRow[]; total: number };
 type Mitre = { summary?: { topTactics?: Array<{ tactic: string; count: number }> } };
-const RANGES: TimeRange[] = ['24h', '7d'];
 const panel = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
 const sev = [
   { key: 'critical', label: 'Critical', color: '#e20a0a' },
@@ -31,11 +31,12 @@ function Metric({ label, value, note, icon: Icon, tone }: { label: string; value
 }
 
 export function AnalystWorkspace() {
-  const [range, setRange] = useState<TimeRange>('7d');
-  const live = useLiveRefresh();
-  const stats = useApi<Stats>(`/api/stats?timeRange=${range}`, live.tick);
-  const alerts = useApi<Alerts>(`/api/alerts?timeRange=${range}&pageSize=100`, live.tick);
-  const mitre = useApi<Mitre>(`/api/mitre?timeRange=${range}&pageSize=1`, live.tick);
+  const time = usePageTime({ defaultRange: { from: 'now-7d', to: 'now' } });
+  const range = describeRange(time.range);
+  const alertsLink = `/alerts?${new URLSearchParams(time.linkParams)}`;
+  const stats = useApi<Stats>(time.timeQuery ? `/api/stats?${time.timeQuery}` : null, time.tick);
+  const alerts = useApi<Alerts>(time.timeQuery ? `/api/alerts?${time.timeQuery}&pageSize=100` : null, time.tick);
+  const mitre = useApi<Mitre>(time.timeQuery ? `/api/mitre?${time.timeQuery}&pageSize=1` : null, time.tick);
   const rows = alerts.data?.items ?? [];
   const sources = useMemo(() => {
     const counts = new Map<string, number>();
@@ -46,7 +47,7 @@ export function AnalystWorkspace() {
   const severe = (stats.data?.kpis.critical ?? 0) + (stats.data?.kpis.high ?? 0);
   const buckets = stats.data?.severityDistribution ?? [];
 
-  return <PageFrame eyebrow="SOC Analysts" title="Shift handover & triage" description="A live operational view of alert volume, severity, sources, and recent events from Wazuh." actions={<LiveControls ranges={RANGES} range={range} onRangeChange={setRange} live={live} refreshing={stats.loading || alerts.loading} />}>
+  return <PageFrame eyebrow="SOC Analysts" title="Shift handover & triage" description="A live operational view of alert volume, severity, sources, and recent events from Wazuh." actions={<TimeControls time={time} refreshing={stats.loading || alerts.loading} />}>
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Metric label="Alerts in range" value={total == null ? '—' : total.toLocaleString()} note={`Selected period · ${range}`} icon={Activity} tone="text-brand-300" />
       <Metric label="Critical alerts" value={stats.data?.kpis.critical?.toLocaleString() ?? '—'} note="Requires urgent review" icon={ShieldAlert} tone="text-red-300" />
@@ -57,8 +58,8 @@ export function AnalystWorkspace() {
     <section className={`${panel} space-y-3`}>
       <h2 className="text-lg font-semibold text-white">📌 Shift handover</h2>
       <ul className="list-disc space-y-2 pl-5 text-sm text-slate-300">
-        <li><strong className="text-white">{total == null ? '—' : total.toLocaleString()} alerts</strong> observed in the selected {range} window.</li>
-        <li><strong className="text-white">{stats.data ? severe.toLocaleString() : '—'} critical and high alerts</strong> are the priority for analyst review. <Link className="text-brand-300 hover:text-brand-200" href={`/alerts?timeRange=${range}`}>Open alerts →</Link></li>
+        <li><strong className="text-white">{total == null ? '—' : total.toLocaleString()} alerts</strong> observed in the selected window ({range}).</li>
+        <li><strong className="text-white">{stats.data ? severe.toLocaleString() : '—'} critical and high alerts</strong> are the priority for analyst review. <Link className="text-brand-300 hover:text-brand-200" href={alertsLink}>Open alerts →</Link></li>
         <li>Source chart and recent events below reflect the alert records returned by Wazuh for this period.</li>
       </ul>
     </section>
@@ -80,6 +81,6 @@ export function AnalystWorkspace() {
       <Unavailable title="Escalated incidents — last 7 days" message="Incident records and escalation status are not available in the connected Wazuh workflow." />
     </div></section>
 
-    <section className={panel}><div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="text-lg font-semibold text-white">Recent alerts</h2><p className="text-sm text-slate-500">Latest Wazuh events for the selected period</p></div><Link href={`/alerts?timeRange=${range}`} className="text-sm text-brand-300 hover:text-brand-200">All alerts →</Link></div><div className="overflow-x-auto"><table className="min-w-full text-sm"><thead><tr className="border-b border-white/10 text-left text-slate-500"><th className="pb-2 pr-4 font-medium">Time</th><th className="pb-2 pr-4 font-medium">Severity</th><th className="pb-2 pr-4 font-medium">Alert</th><th className="pb-2 pr-4 font-medium">Source</th><th className="pb-2 font-medium">Agent</th></tr></thead><tbody className="divide-y divide-white/[0.06]">{rows.slice(0, 8).map((row, index) => <tr key={`${row.time}-${row.ruleId}-${index}`} className="text-slate-300"><td className="whitespace-nowrap py-2.5 pr-4 text-slate-400">{new Date(row.time).toLocaleString()}</td><td className="py-2.5 pr-4 capitalize">{row.severity}</td><td className="max-w-[30rem] truncate py-2.5 pr-4" title={row.ruleDescription}>{row.ruleDescription}</td><td className="py-2.5 pr-4">{row.product || row.vendor || '—'}</td><td className="py-2.5">{row.agentName || row.agent || '—'}</td></tr>)}</tbody></table>{!alerts.loading && rows.length === 0 ? <p className="py-6 text-center text-sm text-slate-500">No matching alert records.</p> : null}</div></section>
+    <section className={panel}><div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="text-lg font-semibold text-white">Recent alerts</h2><p className="text-sm text-slate-500">Latest Wazuh events for the selected period</p></div><Link href={alertsLink} className="text-sm text-brand-300 hover:text-brand-200">All alerts →</Link></div><div className="overflow-x-auto"><table className="min-w-full text-sm"><thead><tr className="border-b border-white/10 text-left text-slate-500"><th className="pb-2 pr-4 font-medium">Time</th><th className="pb-2 pr-4 font-medium">Severity</th><th className="pb-2 pr-4 font-medium">Alert</th><th className="pb-2 pr-4 font-medium">Source</th><th className="pb-2 font-medium">Agent</th></tr></thead><tbody className="divide-y divide-white/[0.06]">{rows.slice(0, 8).map((row, index) => <tr key={`${row.time}-${row.ruleId}-${index}`} className="text-slate-300"><td className="whitespace-nowrap py-2.5 pr-4 text-slate-400">{new Date(row.time).toLocaleString()}</td><td className="py-2.5 pr-4 capitalize">{row.severity}</td><td className="max-w-[30rem] truncate py-2.5 pr-4" title={row.ruleDescription}>{row.ruleDescription}</td><td className="py-2.5 pr-4">{row.product || row.vendor || '—'}</td><td className="py-2.5">{row.agentName || row.agent || '—'}</td></tr>)}</tbody></table>{!alerts.loading && rows.length === 0 ? <p className="py-6 text-center text-sm text-slate-500">No matching alert records.</p> : null}</div></section>
   </PageFrame>;
 }

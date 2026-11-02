@@ -2,7 +2,9 @@ export type TimeRange = '15m' | '1h' | '6h' | '24h' | '7d';
 export type SeverityFilter = 'all' | 'critical' | 'high' | 'medium' | 'low';
 
 export type AlertFilters = {
-  timeRange?: TimeRange;
+  /** ISO bounds of the time window; see lib/wazuh/time-window.ts. */
+  start?: string;
+  end?: string;
   severity?: SeverityFilter;
   product?: string;
   sourceIp?: string;

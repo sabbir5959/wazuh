@@ -1,18 +1,9 @@
-import type { AlertFilters, SeverityLabel, TimeRange } from './types';
+import type { AlertFilters, SeverityLabel } from './types';
 import { buildAlertAggregationQuery, buildAlertQuery, buildAlertsSearchBody, buildTopRulesQuery, buildTopSourceIpQuery } from './query-builder';
 import { mapAlertDocument } from './alert-transform';
 import type { AgentAlertCount, AlertRow, AlertTrendPoint, SeverityBucket, TopAgentRow, TopDestinationIpRow, TopRuleRow, TopSourceIpRow, TopUserRow } from './types';
 import { severityLabelFromLevel } from './severity';
 import { buildBasicAuthHeader, requestJson } from './http-client';
-
-// Keep the alert trend readable (~12-170 buckets) for every selectable time range.
-export const TREND_INTERVAL: Record<TimeRange, string> = {
-  '15m': '1m',
-  '1h': '5m',
-  '6h': '15m',
-  '24h': '1h',
-  '7d': '6h'
-};
 
 function getIndexerConfig() {
   const baseUrl = process.env.WAZUH_INDEXER_URL?.trim();
@@ -126,7 +117,7 @@ export async function getAlertAnalytics(filters: AlertFilters): Promise<{
       top_agents?: { buckets?: Array<{ key?: string; doc_count?: number; first_seen?: { value_as_string?: string | null }; last_seen?: { value_as_string?: string | null }; rule_count?: { value?: number }; max_level?: { value?: number } }> };
       top_users?: { buckets?: Array<{ key?: string; doc_count?: number; first_seen?: { value_as_string?: string | null }; last_seen?: { value_as_string?: string | null }; agent_count?: { value?: number }; rule_count?: { value?: number }; max_level?: { value?: number } }> };
     };
-  }>('/wazuh-alerts-*/_search', buildAlertAggregationQuery(filters, TREND_INTERVAL[filters.timeRange ?? '24h']));
+  }>('/wazuh-alerts-*/_search', buildAlertAggregationQuery(filters));
 
   const totalAlerts = typeof payload.hits?.total === 'number' ? payload.hits.total : payload.hits?.total?.value ?? 0;
   const alertTrend = (payload.aggregations?.alert_trend?.buckets ?? []).map((bucket) => ({

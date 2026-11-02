@@ -7,6 +7,7 @@ import { EventTable } from '@/components/soc/event-table';
 import { FilterBar } from '@/components/soc/filter-bar';
 import { MetricCard } from '@/components/soc/metric-card';
 import { PageFrame } from '@/components/soc/page-frame';
+import { TimeControls, usePageTime } from '@/components/soc/live-controls';
 import { EmptyState } from '@/components/soc/empty-state';
 import type { AlertRow } from '@/lib/wazuh/types';
 
@@ -14,7 +15,8 @@ type Props = { criticalOnly?: boolean; title?: string };
 type Payload = { status: 'connected' | 'error' | 'demo'; message: string; total: number; items: AlertRow[]; pagination?: { totalPages: number } };
 
 export function AlertExplorerPage({ criticalOnly = false, title = criticalOnly ? 'Critical Alerts' : 'Alerts' }: Props) {
-  const [timeRange, setTimeRange] = useState('24h');
+  const time = usePageTime({ defaultRefreshSeconds: 0 });
+  const timeQuery = time.timeQuery;
   const [severity, setSeverity] = useState(criticalOnly ? 'critical' : 'all');
   const [agent, setAgent] = useState('');
   const [host, setHost] = useState('');
@@ -30,8 +32,6 @@ export function AlertExplorerPage({ criticalOnly = false, title = criticalOnly ?
   // Pivots from other pages (e.g. the overview) arrive as query-string filters.
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
-    const timeRangeParam = query.get('timeRange');
-    if (timeRangeParam && ['15m', '1h', '6h', '24h', '7d'].includes(timeRangeParam)) setTimeRange(timeRangeParam);
     const severityParam = query.get('severity');
     if (!criticalOnly && severityParam && ['all', 'critical', 'high', 'medium', 'low'].includes(severityParam)) setSeverity(severityParam);
     setAgent(query.get('agent') ?? '');
@@ -43,9 +43,10 @@ export function AlertExplorerPage({ criticalOnly = false, title = criticalOnly ?
   }, [criticalOnly]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !timeQuery) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ timeRange, severity, agent, hostname: host, ruleId: rule, product, sourceIp, page: String(page), pageSize: '50' });
+    const params = new URLSearchParams(timeQuery);
+    for (const [key, value] of Object.entries({ severity, agent, hostname: host, ruleId: rule, product, sourceIp, page: String(page), pageSize: '50' })) params.set(key, value);
     setLoading(true);
     fetch(`/api/alerts?${params}`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
@@ -56,10 +57,9 @@ export function AlertExplorerPage({ criticalOnly = false, title = criticalOnly ?
       .catch((error) => { if (!controller.signal.aborted) setPayload({ status: 'error', message: error instanceof Error ? error.message : 'Unable to load alerts', total: 0, items: [] }); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [ready, timeRange, severity, agent, host, rule, product, sourceIp, page]);
+  }, [ready, timeQuery, severity, agent, host, rule, product, sourceIp, page]);
 
   const fields = [
-    { label: 'Time Range', value: timeRange, options: ['15m', '1h', '6h', '24h', '7d'].map(value => ({ value, label: value })), onChange: (value: string) => { setTimeRange(value); setPage(1); } },
     ...(!criticalOnly ? [{ label: 'Severity', value: severity, options: ['all', 'critical', 'high', 'medium', 'low'].map(value => ({ value, label: value })), onChange: (value: string) => { setSeverity(value); setPage(1); } }] : []),
     { label: 'Agent', value: agent, placeholder: 'Agent name or ID', onChange: (value: string) => { setAgent(value); setPage(1); } },
     { label: 'Host', value: host, placeholder: 'Host name', onChange: (value: string) => { setHost(value); setPage(1); } },
@@ -77,7 +77,7 @@ export function AlertExplorerPage({ criticalOnly = false, title = criticalOnly ?
     { key: 'log', label: 'Event', render: (row: AlertRow) => <span className="line-clamp-2">{row.fullLog}</span> }
   ];
 
-  return <PageFrame eyebrow="SOC Dashboard" title={title} description={criticalOnly ? 'High-priority Wazuh alerts for urgent SOC triage.' : 'Search and investigate Wazuh alerts with server-side filters.'}>
+  return <PageFrame eyebrow="SOC Dashboard" title={title} description={criticalOnly ? 'High-priority Wazuh alerts for urgent SOC triage.' : 'Search and investigate Wazuh alerts with server-side filters.'} actions={<TimeControls time={time} refreshing={loading} />}>
     <FilterBar fields={fields as never} />
     {loading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading alerts from Wazuh Indexer…</div> : null}
     {!loading && payload?.status === 'error' ? <EmptyState title="Wazuh Indexer unavailable" description={payload.message} /> : null}

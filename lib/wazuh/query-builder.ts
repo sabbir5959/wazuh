@@ -1,14 +1,7 @@
-import type { AlertFilters, SeverityFilter, TimeRange } from './types';
+import type { AlertFilters, SeverityFilter } from './types';
 import { PRODUCT_FIELD_MAPPINGS } from './field-mapping';
 import { severityLevelsForFilter } from './severity';
-
-const TIME_RANGE_TO_DURATION: Record<TimeRange, string> = {
-  '15m': '15m',
-  '1h': '1h',
-  '6h': '6h',
-  '24h': '24h',
-  '7d': '7d'
-};
+import { histogramFor, rangeClause, windowOrDefault } from './time-window';
 
 export const DEFAULT_ALERT_FIELDS = [
   'timestamp',
@@ -92,14 +85,6 @@ export const DEFAULT_ALERT_FIELDS = [
   'mitre.id'
 ];
 
-export function normalizeTimeRange(value: string | null | undefined): TimeRange {
-  if (value === '15m' || value === '1h' || value === '6h' || value === '24h' || value === '7d') {
-    return value;
-  }
-
-  return '24h';
-}
-
 export function normalizeSeverity(value: string | null | undefined): SeverityFilter {
   if (value === 'critical' || value === 'high' || value === 'medium' || value === 'low' || value === 'all') {
     return value;
@@ -114,7 +99,7 @@ export function normalizeText(value: string | null | undefined): string {
 
 export function normalizeFilters(input: Partial<AlertFilters> & Record<string, string | undefined>): AlertFilters {
   return {
-    timeRange: normalizeTimeRange(input.timeRange),
+    ...windowOrDefault({ start: input.start, end: input.end }),
     severity: normalizeSeverity(input.severity),
     product: normalizeText(input.product),
     sourceIp: normalizeText(input.sourceIp),
@@ -197,8 +182,7 @@ export function buildAlertQuery(filters: AlertFilters) {
   const must: unknown[] = [];
   const filter: unknown[] = [];
 
-  const range = TIME_RANGE_TO_DURATION[normalized.timeRange ?? '24h'];
-  filter.push({ range: { timestamp: { gte: `now-${range}`, lte: 'now' } } });
+  filter.push(rangeClause('timestamp', normalized));
 
   const severityFilter = severityRangeClause(normalized.severity ?? 'all');
   if (severityFilter) {
@@ -283,7 +267,7 @@ export function buildAlertsSearchBody(filters: AlertFilters, page: number, pageS
   };
 }
 
-export function buildAlertAggregationQuery(filters: AlertFilters, dateHistogramInterval = '1h') {
+export function buildAlertAggregationQuery(filters: AlertFilters) {
   const query = buildAlertQuery(filters);
 
   return {
@@ -291,13 +275,7 @@ export function buildAlertAggregationQuery(filters: AlertFilters, dateHistogramI
     track_total_hits: true,
     query: query.query,
     aggs: {
-      alert_trend: {
-        date_histogram: {
-          field: 'timestamp',
-          fixed_interval: dateHistogramInterval,
-          min_doc_count: 0
-        }
-      },
+      alert_trend: { date_histogram: histogramFor(filters).date_histogram },
       severity_distribution: {
         filters: {
           filters: {
