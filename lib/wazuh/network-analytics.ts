@@ -3,6 +3,8 @@ import { DESTINATION_IP_FIELDS, DESTINATION_PORT_FIELDS, SOURCE_IP_FIELDS, anyTe
 import { TREND_INTERVAL, requestIndexer } from './indexer-client';
 import { mapAlertDocument } from './alert-transform';
 import { severityLabelFromLevel } from './severity';
+import { lookupIps } from './geoip';
+import type { Anonymizer } from './anonymizer';
 
 export type NetworkFilters = AlertFilters & { port?: string; action?: string };
 
@@ -240,5 +242,80 @@ export async function getNetworkData(filters: NetworkFilters, pageSize: number):
       conversations
     },
     items: (eventsResponse.hits?.hits ?? []).map((hit) => mapAlertDocument(hit._source ?? {}))
+  };
+}
+
+export type GeoGroupRow = { key: string; label: string; countryCode: string | null; ips: number; events: number; denied: number; topIps: Array<{ ip: string; events: number }> };
+export type SourceGeography = {
+  analyzedIps: number;
+  truncated: boolean;
+  publicIps: number;
+  privateIps: number;
+  geoAvailable: boolean;
+  anonymizerLists: Anonymizer[];
+  countries: GeoGroupRow[];
+  cities: GeoGroupRow[];
+  organizations: GeoGroupRow[];
+  anonymizers: GeoGroupRow[];
+};
+
+// How many distinct source IPs (by event count) are pulled from the Indexer and geolocated per request.
+const GEO_SOURCE_LIMIT = 2000;
+const ANONYMIZER_LABELS: Record<Anonymizer, string> = { tor: 'Tor exit node', vpn: 'VPN provider', hosting: 'Hosting / cloud' };
+
+// Geo data is not stored in the alerts, so the top source IPs are geolocated here and grouped in memory.
+export async function getSourceGeography(filters: NetworkFilters): Promise<SourceGeography> {
+  const response = await requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+    size: 0,
+    query: networkQuery(filters),
+    aggs: perField('src', SOURCE_IP_FIELDS, (field) => ({ terms: { field, size: GEO_SOURCE_LIMIT }, aggs: { denied: { filter: DENY_CLAUSE } } }))
+  });
+  const aggs = response.aggregations ?? {};
+  const sources = mergeBuckets(aggs, 'src', (ip) => ({ ip, count: 0, denied: 0 }), (row, bucket) => { row.denied += sub(bucket, 'denied')?.doc_count ?? 0; });
+  const truncated = Object.entries(aggs).some(([name, agg]) => name.startsWith('src_') && ((agg as { sum_other_doc_count?: number }).sum_other_doc_count ?? 0) > 0);
+  const lookup = await lookupIps(sources.map((row) => row.ip));
+
+  const groups = { countries: new Map<string, GeoGroupRow>(), cities: new Map<string, GeoGroupRow>(), organizations: new Map<string, GeoGroupRow>(), anonymizers: new Map<string, GeoGroupRow>() };
+  const add = (map: Map<string, GeoGroupRow>, key: string, label: string, countryCode: string | null, row: { ip: string; count: number; denied: number }) => {
+    const group = map.get(key) ?? { key, label, countryCode, ips: 0, events: 0, denied: 0, topIps: [] };
+    group.ips += 1;
+    group.events += row.count;
+    group.denied += row.denied;
+    if (group.topIps.length < 10) group.topIps.push({ ip: row.ip, events: row.count });
+    map.set(key, group);
+  };
+
+  let publicIps = 0;
+  let privateIps = 0;
+  for (const row of sources) {
+    const geo = lookup.items[row.ip];
+    if (!geo) continue;
+    if (geo.scope === 'private') {
+      privateIps += 1;
+      continue;
+    }
+    publicIps += 1;
+    if (geo.country) add(groups.countries, geo.countryCode ?? geo.country, geo.country, geo.countryCode, row);
+    if (geo.city) {
+      const label = [geo.city, geo.region, geo.countryCode ?? geo.country].filter(Boolean).join(', ');
+      add(groups.cities, label, label, geo.countryCode, row);
+    }
+    if (geo.org) add(groups.organizations, String(geo.asn ?? geo.org), geo.asn ? `AS${geo.asn} · ${geo.org}` : geo.org, geo.countryCode, row);
+    if (geo.anonymizer) add(groups.anonymizers, geo.anonymizer, ANONYMIZER_LABELS[geo.anonymizer], null, row);
+  }
+
+  // Rank by distinct IPs first: "how many IPs came from here" is the question, events break ties.
+  const ranked = (map: Map<string, GeoGroupRow>, limit: number) => [...map.values()].sort((a, b) => b.ips - a.ips || b.events - a.events).slice(0, limit);
+  return {
+    analyzedIps: sources.length,
+    truncated,
+    publicIps,
+    privateIps,
+    geoAvailable: lookup.available,
+    anonymizerLists: lookup.anonymizerLists,
+    countries: ranked(groups.countries, 25),
+    cities: ranked(groups.cities, 25),
+    organizations: ranked(groups.organizations, 25),
+    anonymizers: ranked(groups.anonymizers, 3)
   };
 }

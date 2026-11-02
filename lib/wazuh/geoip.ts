@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Reader, validate, type AsnResponse, type CityResponse } from 'maxmind';
+import { classifyAnonymizer, loadAnonymizerLists, type Anonymizer } from './anonymizer';
 
 export type GeoInfo = {
   ip: string;
@@ -15,9 +16,10 @@ export type GeoInfo = {
   timezone: string | null;
   asn: number | null;
   org: string | null;
+  anonymizer: Anonymizer | null;
 };
 
-export type GeoLookup = { available: boolean; items: Record<string, GeoInfo> };
+export type GeoLookup = { available: boolean; anonymizerLists: Anonymizer[]; items: Record<string, GeoInfo> };
 
 // geoipupdate writes here by default; override with GEOIP_DB_DIR for local development.
 const DB_DIR = process.env.GEOIP_DB_DIR || '/usr/share/GeoIP';
@@ -56,11 +58,15 @@ function isPrivate(ip: string) {
 }
 
 function empty(ip: string, scope: GeoInfo['scope']): GeoInfo {
-  return { ip, scope, country: null, countryCode: null, region: null, city: null, latitude: null, longitude: null, accuracyKm: null, timezone: null, asn: null, org: null };
+  return { ip, scope, country: null, countryCode: null, region: null, city: null, latitude: null, longitude: null, accuracyKm: null, timezone: null, asn: null, org: null, anonymizer: null };
 }
 
 export async function lookupIps(ips: string[]): Promise<GeoLookup> {
-  const [city, asn] = await Promise.all([load(databases.city.file, databases.city.state), load(databases.asn.file, databases.asn.state)]);
+  const [city, asn, anonymizerLists] = await Promise.all([
+    load(databases.city.file, databases.city.state),
+    load(databases.asn.file, databases.asn.state),
+    loadAnonymizerLists()
+  ]);
   const items: Record<string, GeoInfo> = {};
 
   for (const raw of ips) {
@@ -87,8 +93,9 @@ export async function lookupIps(ips: string[]): Promise<GeoLookup> {
       info.asn = network.autonomous_system_number ?? null;
       info.org = network.autonomous_system_organization ?? null;
     }
+    info.anonymizer = classifyAnonymizer(ip);
     items[ip] = info;
   }
 
-  return { available: Boolean(city || asn), items };
+  return { available: Boolean(city || asn), anonymizerLists, items };
 }

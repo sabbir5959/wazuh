@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from 'react';
+import type { Anonymizer } from '@/lib/wazuh/anonymizer';
 import type { GeoInfo } from '@/lib/wazuh/geoip';
 import { useApi } from './use-api';
 
@@ -13,9 +14,21 @@ export function useGeo(ips: Array<string | null | undefined>) {
   return { items: geo.data?.items ?? {}, available: geo.data?.status === 'connected', loading: geo.loading };
 }
 
-function flag(countryCode: string | null) {
+export function flag(countryCode: string | null) {
   if (!countryCode || !/^[A-Z]{2}$/.test(countryCode)) return '';
   return String.fromCodePoint(...Array.from(countryCode).map((char) => 0x1f1e6 + char.charCodeAt(0) - 65));
+}
+
+export const ANONYMIZER_BADGE: Record<Anonymizer, { label: string; title: string; className: string }> = {
+  tor: { label: 'Tor', title: 'Tor exit node', className: 'border-red-500/40 bg-red-500/15 text-red-300' },
+  vpn: { label: 'VPN', title: 'Known VPN provider range', className: 'border-orange-500/40 bg-orange-500/15 text-orange-300' },
+  hosting: { label: 'Hosting', title: 'Hosting / cloud datacenter range (VPS, proxy or cloud service)', className: 'border-yellow-500/30 bg-yellow-500/10 text-yellow-200' }
+};
+
+export function AnonymizerBadge({ kind }: { kind: Anonymizer | null | undefined }) {
+  if (!kind) return null;
+  const badge = ANONYMIZER_BADGE[kind];
+  return <span className={`inline-flex shrink-0 rounded border px-1.5 text-xs font-medium leading-5 ${badge.className}`} title={badge.title}>{badge.label}</span>;
 }
 
 export function geoPlace(geo: GeoInfo, full = false) {
@@ -28,10 +41,11 @@ export function geoPlace(geo: GeoInfo, full = false) {
 export function GeoLabel({ geo, className = 'text-sm text-slate-500' }: { geo?: GeoInfo; className?: string }) {
   if (!geo) return null;
   const place = geoPlace(geo);
-  if (!place && !geo.org) return null;
+  if (!place && !geo.org && !geo.anonymizer) return null;
   return (
-    <div className={`truncate font-sans ${className}`} title={[geoPlace(geo, true), geo.asn ? `AS${geo.asn} ${geo.org ?? ''}` : null].filter(Boolean).join(' · ')}>
-      {flag(geo.countryCode)} {[place, geo.org].filter(Boolean).join(' · ')}
+    <div className={`flex items-center gap-1.5 font-sans ${className}`} title={[geoPlace(geo, true), geo.asn ? `AS${geo.asn} ${geo.org ?? ''}` : null, geo.anonymizer ? ANONYMIZER_BADGE[geo.anonymizer].title : null].filter(Boolean).join(' · ')}>
+      <AnonymizerBadge kind={geo.anonymizer} />
+      <span className="truncate">{flag(geo.countryCode)} {[place, geo.org].filter(Boolean).join(' · ')}</span>
     </div>
   );
 }
@@ -43,7 +57,8 @@ export function geoFields(geo: GeoInfo) {
     { label: 'Region', value: geo.region ?? 'Unknown' },
     { label: 'City', value: geo.city ?? 'Unknown' },
     { label: 'Latitude / longitude', value: geo.latitude != null && geo.longitude != null ? `${geo.latitude}, ${geo.longitude}${geo.accuracyKm ? ` (±${geo.accuracyKm} km)` : ''}` : 'Unknown' },
-    { label: 'ASN / organization', value: geo.asn ? `AS${geo.asn} · ${geo.org ?? 'Unknown'}` : 'Unknown' }
+    { label: 'ASN / organization', value: geo.asn ? `AS${geo.asn} · ${geo.org ?? 'Unknown'}` : 'Unknown' },
+    { label: 'VPN / Tor / hosting', value: geo.anonymizer ? ANONYMIZER_BADGE[geo.anonymizer].title : 'Not on known lists' }
   ];
 }
 

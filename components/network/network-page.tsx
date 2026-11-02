@@ -9,10 +9,10 @@ import { PageFrame } from '@/components/soc/page-frame';
 import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import { LiveControls, useLiveRefresh } from '@/components/soc/live-controls';
 import { useApi } from '@/components/soc/use-api';
-import { GeoLabel, useGeo } from '@/components/soc/geo';
+import { ANONYMIZER_BADGE, AnonymizerBadge, GeoLabel, flag, useGeo } from '@/components/soc/geo';
 import type { GeoInfo } from '@/lib/wazuh/geoip';
 import { timeAgo } from '@/lib/wazuh/priority';
-import type { CountRow, ConversationRow, NetworkDestinationRow, NetworkPortRow, NetworkSourceRow, NetworkSummary } from '@/lib/wazuh/network-analytics';
+import type { CountRow, ConversationRow, GeoGroupRow, NetworkDestinationRow, NetworkPortRow, NetworkSourceRow, NetworkSummary, SourceGeography } from '@/lib/wazuh/network-analytics';
 import type { AlertRow, ApiMode, SeverityLabel, TimeRange } from '@/lib/wazuh/types';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
 import { compactNumber } from '@/components/charts/viz';
@@ -39,6 +39,15 @@ const EMPTY_FILTERS: Filters = { sourceIp: '', destinationIp: '', port: '', prot
 const FILTER_LABELS: Record<keyof Filters, string> = { sourceIp: 'Source', destinationIp: 'Destination', port: 'Port', protocol: 'Protocol', action: 'Action' };
 
 type NetworkPayload = { status: ApiMode; message: string; updatedAt: string; summary: NetworkSummary | null; items: AlertRow[] };
+type GeographyPayload = { status: ApiMode; message: string; updatedAt: string; geography: SourceGeography | null };
+
+type GeoTab = 'countries' | 'cities' | 'organizations' | 'anonymizers';
+const GEO_TABS: Array<{ key: GeoTab; label: string; empty: string }> = [
+  { key: 'countries', label: 'Countries', empty: 'No public source IPs with a known country.' },
+  { key: 'cities', label: 'Cities', empty: 'No source IPs with city-level location (many ISP and datacenter ranges are country-level only).' },
+  { key: 'organizations', label: 'Organizations (ASN)', empty: 'No ASN data for these source IPs.' },
+  { key: 'anonymizers', label: 'VPN / Tor / Hosting', empty: 'No source IPs matched the Tor, VPN or hosting lists.' }
+];
 
 function formatNumber(value: number | null | undefined) {
   return value == null ? '—' : value.toLocaleString();
@@ -220,6 +229,108 @@ function PortList({ rows, onSelect }: { rows: NetworkPortRow[]; onSelect: (port:
   );
 }
 
+function GeographyPanel({ geography, loading, onSelectIp }: { geography: SourceGeography | null; loading: boolean; onSelectIp: (ip: string) => void }) {
+  const [tab, setTab] = useState<GeoTab>('countries');
+  const [open, setOpen] = useState<string | null>(null);
+  const rows: GeoGroupRow[] = geography?.[tab] ?? [];
+  const max = rows.reduce((value, row) => Math.max(value, row.ips), 0);
+  const anonymizerCount = (kind: 'tor' | 'vpn' | 'hosting') => geography?.anonymizers.find((row) => row.key === kind)?.ips ?? 0;
+
+  return (
+    <section className={PANEL}>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-base font-semibold text-white"><Globe2 className="h-4 w-4 text-brand-300" /> Source geography</h2>
+          <p className="mt-0.5 text-sm text-slate-500">
+            {geography
+              ? `${geography.truncated ? `Top ${geography.analyzedIps.toLocaleString()}` : geography.analyzedIps.toLocaleString()} source IPs by event count · ${geography.publicIps.toLocaleString()} public · ${geography.privateIps.toLocaleString()} internal`
+              : 'Where source IPs come from, and which ones hide behind VPN, Tor or cloud hosting'}
+          </p>
+        </div>
+        {geography ? (
+          <div className="flex flex-wrap gap-2">
+            {(['tor', 'vpn', 'hosting'] as const).map((kind) => (
+              <button key={kind} type="button" onClick={() => { setTab('anonymizers'); setOpen(kind); }} className={`inline-flex items-center gap-2 rounded border px-3 py-1 text-sm ${ANONYMIZER_BADGE[kind].className}`} title={ANONYMIZER_BADGE[kind].title}>
+                {ANONYMIZER_BADGE[kind].label} <span className="font-semibold tabular-nums">{anonymizerCount(kind).toLocaleString()}</span> IPs
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mb-4 flex flex-wrap gap-1 border-b border-white/10">
+        {GEO_TABS.map((item) => (
+          <button key={item.key} type="button" onClick={() => { setTab(item.key); setOpen(null); }} className={`-mb-px border-b-2 px-3 py-2 text-sm transition ${tab === item.key ? 'border-brand-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? <Skeleton className="h-64" /> : !geography ? <Empty message="Source geography is unavailable." /> : !geography.geoAvailable && tab !== 'anonymizers' ? (
+        <Empty message="GeoIP database not available — add the MaxMind key to .env and rebuild (see README)." />
+      ) : tab === 'anonymizers' && geography.anonymizerLists.length === 0 ? (
+        <Empty message="Could not download the Tor / VPN / hosting lists — check the server's internet access." />
+      ) : rows.length === 0 ? <Empty message={GEO_TABS.find((item) => item.key === tab)?.empty ?? 'No data.'} /> : (
+        <div className="-mx-5 overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead>
+              <tr className="text-left text-sm text-slate-500">
+                <th className="py-2 pl-5 pr-3 font-medium">{GEO_TABS.find((item) => item.key === tab)?.label}</th>
+                <th className="px-3 py-2 text-right font-medium">Unique IPs</th>
+                <th className="px-3 py-2 text-right font-medium">Events</th>
+                <th className="py-2 pl-3 pr-5 text-right font-medium">Blocked</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.06]">
+              {rows.map((row) => (
+                <GeoGroupRows key={row.key} row={row} max={max} expanded={open === row.key} onToggle={() => setOpen(open === row.key ? null : row.key)} onSelectIp={onSelectIp} anonymizer={tab === 'anonymizers'} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {geography && tab === 'anonymizers' ? (
+        <p className="mt-3 text-sm text-slate-500">Matched against public Tor exit, VPN-provider and datacenter IP lists (IPv4 only). Hosting means a cloud/VPS range — often proxies or attack infrastructure, but not proof of a VPN.</p>
+      ) : null}
+    </section>
+  );
+}
+
+function GeoGroupRows({ row, max, expanded, onToggle, onSelectIp, anonymizer }: { row: GeoGroupRow; max: number; expanded: boolean; onToggle: () => void; onSelectIp: (ip: string) => void; anonymizer: boolean }) {
+  return (
+    <>
+      <tr onClick={onToggle} className="cursor-pointer text-slate-200 transition hover:bg-white/[0.04]">
+        <td className="py-2.5 pl-5 pr-3">
+          <div className="flex items-center gap-2">
+            {anonymizer ? <AnonymizerBadge kind={row.key as 'tor' | 'vpn' | 'hosting'} /> : <span>{flag(row.countryCode)}</span>}
+            <span className="truncate">{row.label}</span>
+          </div>
+          <div className="ml-6 mt-1 h-1 max-w-[18rem] rounded-full bg-white/[0.05]">
+            <div className="h-1 rounded-full bg-brand-400/60" style={{ width: `${max ? (row.ips / max) * 100 : 0}%` }} />
+          </div>
+        </td>
+        <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{row.ips.toLocaleString()}</td>
+        <td className="px-3 py-2.5 text-right tabular-nums text-slate-400">{row.events.toLocaleString()}</td>
+        <td className="py-2.5 pl-3 pr-5 text-right tabular-nums text-slate-400">{percent(row.denied, row.events)}</td>
+      </tr>
+      {expanded ? (
+        <tr>
+          <td colSpan={4} className="bg-white/[0.02] px-5 py-3">
+            <div className="mb-2 text-sm text-slate-500">{row.ips > row.topIps.length ? `Top ${row.topIps.length} of ${row.ips.toLocaleString()} IPs` : 'IPs'} · click to focus the page</div>
+            <div className="flex flex-wrap gap-2">
+              {row.topIps.map((item) => (
+                <button key={item.ip} type="button" onClick={() => onSelectIp(item.ip)} className="rounded border border-white/10 bg-white/[0.03] px-2 py-1 font-mono text-sm text-slate-200 hover:border-brand-500/40 hover:text-brand-200">
+                  {item.ip} <span className="font-sans text-slate-500">{item.events.toLocaleString()}</span>
+                </button>
+              ))}
+            </div>
+          </td>
+        </tr>
+      ) : null}
+    </>
+  );
+}
+
 function ConversationList({ rows, onSelect }: { rows: ConversationRow[]; onSelect: (row: ConversationRow) => void }) {
   if (rows.length === 0) return <Empty message="No conversations in this range." />;
   const max = rows.reduce((value, row) => Math.max(value, row.count), 0);
@@ -327,6 +438,7 @@ export function NetworkPage() {
   }, [range, filters]);
 
   const network = useApi<NetworkPayload>(ready ? `/api/network?${query}` : null, live.tick);
+  const geography = useApi<GeographyPayload>(ready ? `/api/network/geo?${query}` : null, live.tick);
   const loading = !ready || network.initialLoading;
   const summary = network.data?.summary ?? null;
   const geo = useGeo([
@@ -406,6 +518,8 @@ export function NetworkPage() {
           {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topDestinations ?? []} kind="destination" onSelect={(ip) => setFilter('destinationIp', ip)} range={range} geo={geo} />}
         </div>
       </section>
+
+      <GeographyPanel geography={geography.data?.geography ?? null} loading={!ready || geography.initialLoading} onSelectIp={(ip) => setFilter('sourceIp', ip)} />
 
       <section className="grid gap-5 lg:grid-cols-3">
         <div className={PANEL}>
