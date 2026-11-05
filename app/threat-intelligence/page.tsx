@@ -1,11 +1,5 @@
-import { ModulePlaceholder } from '@/components/soc/module-placeholder';
+import { ThreatIntelPage } from '@/components/security/threat-intel/threat-intel-page';
 
-export default function ThreatIntelligencePage() {
-  return (
-    <ModulePlaceholder
-      title="Threat Intelligence"
-      description="Indicator and enrichment workspace for threat intelligence use cases."
-      primaryLink={{ href: '/logs', label: 'Open related events' }}
-    />
-  );
+export default function ThreatIntelligenceRoute() {
+  return <ThreatIntelPage />;
 }

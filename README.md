@@ -15,7 +15,7 @@ The application is built with the Next.js App Router, React, TypeScript, Tailwin
 - **Detection modules** — data-backed dashboards and event views for File Integrity Monitoring (syscheck), malware (Rootcheck, VirusTotal, and YARA), MITRE ATT&CK, and vulnerability state records.
 - **Shared analyst tools** — event detail drawers, live refresh controls, date range selection, chart-to-filter pivots, and consistent loading, empty, demo, and error states.
 
-The navigation also contains scaffold pages for Incidents, Investigations, Threat Intelligence, Response Actions, Notifications, Rules, Noise Analysis, Reports, and Settings. These currently provide route placeholders and links; they are not connected workflows yet.
+The navigation also contains scaffold pages for Response Actions, Notifications, Rules, Noise Analysis, Reports, and Settings. These currently provide route placeholders and links; they are not connected workflows yet.
 
 ## Routes
 
@@ -31,6 +31,7 @@ The navigation also contains scaffold pages for Incidents, Investigations, Threa
 | `/malware`, `/malware/events` | Malware dashboard and event search |
 | `/mitre`, `/mitre/events` | MITRE ATT&CK dashboard and events |
 | `/vulnerabilities` | Vulnerability detection dashboard and records |
+| `/incidents`, `/incidents/[id]` | Incident queue, suggestions, and case detail |
 
 Other navigation routes are scaffolds as noted above.
 
@@ -132,6 +133,30 @@ Public source and destination IPs are enriched with country, region, city, latit
 3. Run `docker compose up --build -d`. The `geoipupdate` container downloads the databases into the shared `geoip` volume and refreshes them every 72 hours; the app picks up new files within 5 minutes.
 
 For `npm run dev`, download `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` into a folder and set `GEOIP_DB_DIR=/path/to/folder` in `.env.local`. Without the databases the dashboard still works; location details are simply not shown.
+
+## Threat Intelligence
+
+`/threat-intelligence` ranks every public IP seen in Wazuh alerts (as source or destination) by a 0–100 risk score, lists files the Wazuh VirusTotal integration flagged as malicious, and looks up any IP, domain, or MD5/SHA1/SHA256 hash (defanged forms such as `1.2.3[.]4` are accepted). The score adds rule severity, Tor/VPN/hosting membership, outbound contact from internal hosts, how many hosts the IP touched, AbuseIPDB confidence, and OTX pulses, and subtracts 10 when 95% or more of the traffic was blocked; 60+ is malicious and 30+ suspicious. Each row lists the reasons behind its score.
+
+GeoIP and the Tor/VPN/hosting lists work without configuration. Three free reputation feeds are optional; add their keys to `.env.local` and restart the app:
+
+| Variable | Feed | Used for |
+| --- | --- | --- |
+| `ABUSEIPDB_API_KEY` | [AbuseIPDB](https://www.abuseipdb.com/register) | IP abuse confidence. The 25 highest-scoring IPs are checked on each load (cached for 24 hours, background checks capped at 800 a day), plus manual lookups. |
+| `OTX_API_KEY` | [AlienVault OTX](https://otx.alienvault.com/accounts/signup) | Threat pulses for IPs, domains, and hashes. Same top-25 enrichment, plus lookups. |
+| `VIRUSTOTAL_API_KEY` | [VirusTotal](https://www.virustotal.com/gui/join-us) | Engine detections for IPs, domains, and hashes. Manual lookups only, because the free tier allows 4 requests a minute. |
+
+Private IP addresses are never sent to external feeds. Looked-up domains and hashes are sent to OTX and VirusTotal when those keys are set.
+
+## Incidents
+
+`/incidents` is the case queue. Wazuh has no incident records, so the dashboard stores them itself in `incidents.json` under `INCIDENTS_DATA_DIR` (default `./data`; the `incidents` volume under Docker). Nothing is written to the Indexer. Back this file up like any other SOC record.
+
+- **Suggestions** group level 8+ alerts by agent and source IP, leaving out vulnerability findings and the manager agent (`000`), whose alerts include forwarded syslog. A group needs one critical alert (level 12+) or 10 or more high alerts. Groups covered by an active incident are hidden, and a closed incident hides its entities until newer alerts arrive.
+- **Workflow** moves through Open, Investigating, Contained, Resolved, and False positive. Resolved and False positive require a note. Each change is recorded in the incident's activity log.
+- **Evidence** on the detail page is queried live from Wazuh for the incident's entities, from the first correlated alert until the incident closed.
+
+The dashboard has no login, so names in the activity log are whatever the analyst typed in "Acting as". Treat them as unverified until authentication is added.
 
 ## Project structure
 

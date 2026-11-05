@@ -45,7 +45,7 @@ export type NetworkSummary = {
 
 // Firewall verdicts that mean the connection did not go through (Palo Alto, Cisco FTD, generic).
 const DENY_ACTIONS = ['deny', 'drop', 'drop-icmp', 'block', 'blocked', 'reject', 'reset-both', 'reset-client', 'reset-server', 'Deny', 'Drop', 'Block', 'Blocked', 'Reject'];
-const DENY_CLAUSE = { terms: { 'data.action': DENY_ACTIONS } };
+export const DENY_CLAUSE = { terms: { 'data.action': DENY_ACTIONS } };
 
 function total(response: SearchResponse) {
   return typeof response.hits?.total === 'number' ? response.hits.total : response.hits?.total?.value ?? 0;

@@ -58,8 +58,10 @@ services:
       HOSTNAME: 0.0.0.0
       WAZUH_INDEXER_URL: https://indexer-tunnel:9200
       GEOIP_DB_DIR: /usr/share/GeoIP
+      INCIDENTS_DATA_DIR: /app/data
     volumes:
       - geoip:/usr/share/GeoIP:ro
+      - incidents:/app/data
     ports:
       - "3000:3000"
     depends_on:
@@ -69,3 +71,4 @@ services:
 
 volumes:
   geoip:
+  incidents:

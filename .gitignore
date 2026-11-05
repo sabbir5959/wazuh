@@ -23,3 +23,6 @@ pnpm-debug.log*
 
 # GeoIP databases (downloaded, licensed per MaxMind EULA)
 *.mmdb
+
+# Incident records (runtime data)
+/data/

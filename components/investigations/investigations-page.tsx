@@ -310,6 +310,13 @@ function InvestigationView({ state, entity, onPick }: { state: DiscoverState; en
     <div className={`space-y-4 transition-opacity ${loading ? 'opacity-70' : ''}`}>
       {failed ? <ErrorBanner message={failed} /> : null}
 
+      <div className="flex justify-end">
+        <Link href={`/incidents?${new URLSearchParams({ new: '1', type: entity.type, value: entity.value })}`} className="inline-flex items-center gap-1.5 rounded-md border border-brand-500/40 bg-brand-500/15 px-3 py-2 text-sm font-medium text-brand-200 hover:bg-brand-500/25">
+          <ShieldAlert className="h-4 w-4" />
+          Create incident
+        </Link>
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile label="Alerts" value={result.total.toLocaleString()} hint={`${result.agentCount.toLocaleString()} agent${result.agentCount === 1 ? '' : 's'} involved`} icon={Sigma} tone="border-white/10 bg-white/[0.04] text-slate-300" />
         <StatTile
