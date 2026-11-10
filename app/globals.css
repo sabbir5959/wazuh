@@ -187,3 +187,21 @@ select optgroup {
     text-wrap: balance;
   }
 }
+
+/* Printing (Reports page): the page switches to the light theme first; keep colors exact. */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .bg-canvas {
+    background: #fff !important;
+  }
+}

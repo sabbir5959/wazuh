@@ -13,7 +13,7 @@ import { parseEntity, type Entity } from '@/lib/wazuh/investigation-entities';
 import { timeAgo } from '@/lib/wazuh/priority';
 import { SEVERITY_LABELS } from '@/lib/wazuh/severity';
 import type { ApiMode, SeverityLabel } from '@/lib/wazuh/types';
-import { AnalystField, EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, SECONDARY_BUTTON, SeverityBadge, SeveritySelect, StatusBadge, entityLabel, sendIncident, useAnalystName } from './incident-ui';
+import { EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, SECONDARY_BUTTON, SeverityBadge, SeveritySelect, StatusBadge, entityLabel, sendIncident } from './incident-ui';
 
 type ListPayload = { status: 'connected'; updatedAt: string; incidents: Incident[] };
 type SuggestionsPayload = { status: ApiMode; message: string; total: number; items: IncidentSuggestion[] };
@@ -148,7 +148,7 @@ function Queue({ incidents, loading, onNew }: { incidents: Incident[]; loading: 
   );
 }
 
-function Suggestions({ actor }: { actor: string }) {
+function Suggestions() {
   const router = useRouter();
   const time = usePageTime();
   const { data, initialLoading, loading, error } = useApi<SuggestionsPayload>(time.timeQuery ? `/api/incidents/suggestions?${time.timeQuery}` : null, time.tick);
@@ -164,8 +164,7 @@ function Suggestions({ actor }: { actor: string }) {
         title: suggestion.title,
         severity: suggestion.severity,
         entities: [suggestion.entity],
-        evidence: suggestion.evidence,
-        actor
+        evidence: suggestion.evidence
       });
       router.push(`/incidents/${incident.id}`);
     } catch (reason) {
@@ -225,7 +224,7 @@ function Suggestions({ actor }: { actor: string }) {
   );
 }
 
-function NewIncidentDialog({ initialTitle, initialEntities, actor, onClose }: { initialTitle: string; initialEntities: Entity[]; actor: string; onClose: () => void }) {
+function NewIncidentDialog({ initialTitle, initialEntities, onClose }: { initialTitle: string; initialEntities: Entity[]; onClose: () => void }) {
   const router = useRouter();
   const [title, setTitle] = useState(initialTitle);
   const [severity, setSeverity] = useState<SeverityLabel>('high');
@@ -246,7 +245,7 @@ function NewIncidentDialog({ initialTitle, initialEntities, actor, onClose }: { 
     setSaving(true);
     setError(null);
     try {
-      const incident = await sendIncident('/api/incidents', 'POST', { title, severity, summary, assignee, entities, actor });
+      const incident = await sendIncident('/api/incidents', 'POST', { title, severity, summary, assignee, entities });
       router.push(`/incidents/${incident.id}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to create incident');
@@ -296,7 +295,6 @@ function NewIncidentDialog({ initialTitle, initialEntities, actor, onClose }: { 
 export function IncidentsPage() {
   const params = useSearchParams();
   const router = useRouter();
-  const [actor, setActor] = useAnalystName();
   const [tick, setTick] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(params.get('new') === '1');
   const { data, initialLoading, error } = useApi<ListPayload>('/api/incidents', tick);
@@ -319,21 +317,17 @@ export function IncidentsPage() {
       title="Incidents"
       description="Track confirmed security events from triage to resolution, with owner, evidence and a full activity log."
       actions={
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="sm:w-52"><AnalystField name={actor} onChange={setActor} /></div>
-          <button type="button" onClick={() => setDialogOpen(true)} className={`${PRIMARY_BUTTON} py-2.5`}><Plus className="h-4 w-4" />New incident</button>
-        </div>
+        <button type="button" onClick={() => setDialogOpen(true)} className={`${PRIMARY_BUTTON} py-2.5`}><Plus className="h-4 w-4" />New incident</button>
       }
     >
       {error ? <ErrorBanner message={error} /> : null}
       <Kpis incidents={data?.incidents ?? []} loading={initialLoading} />
       <Queue incidents={data?.incidents ?? []} loading={initialLoading} onNew={() => setDialogOpen(true)} />
-      <Suggestions actor={actor} />
+      <Suggestions />
       {dialogOpen ? (
         <NewIncidentDialog
           initialTitle={params.get('title')?.slice(0, 200) ?? ''}
           initialEntities={prefill ? [prefill] : []}
-          actor={actor}
           onClose={closeDialog}
         />
       ) : null}

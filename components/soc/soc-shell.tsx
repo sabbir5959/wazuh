@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, ChevronDown, ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
+import { ChevronDown, ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
 import { PAYNEXT_BRAND } from '@/lib/paynext-brand';
 import { SOC_NAV_GROUPS, SOC_FLAT_NAV } from './navigation';
 
@@ -139,7 +139,7 @@ export function SocShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-canvas text-slate-100">
-      <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-white/10 bg-surface px-4 lg:px-6">
+      <header className="sticky top-0 z-30 flex h-16 print:hidden items-center gap-3 border-b border-white/10 bg-surface px-4 lg:px-6">
         <button type="button" onClick={() => setMobileOpen((value) => !value)} className={`${iconButton} lg:hidden`} aria-label="Toggle navigation" aria-expanded={mobileOpen}>
           <Menu className="h-5 w-5" />
         </button>
@@ -165,21 +165,20 @@ export function SocShell({ children }: { children: React.ReactNode }) {
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
             Wazuh cluster connected
           </span>
-          <NotificationBell className={iconButton} active={pathname === '/notifications'} />
           {renderThemeToggle()}
         </div>
       </header>
 
       <div className="flex">
         {!sidebarHidden ? (
-          <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-64 shrink-0 overflow-y-auto border-r border-white/10 bg-surface lg:block">{sidebar}</aside>
+          <aside className="sticky top-16 hidden print:!hidden h-[calc(100vh-4rem)] w-64 shrink-0 overflow-y-auto border-r border-white/10 bg-surface lg:block">{sidebar}</aside>
         ) : null}
 
         {mobileOpen ? (
           <div className="fixed inset-x-0 bottom-0 top-16 z-20 overflow-y-auto border-t border-white/10 bg-surface lg:hidden">{sidebar}</div>
         ) : null}
 
-        <main className="min-w-0 flex-1 px-4 py-5 lg:px-6">
+        <main className="min-w-0 flex-1 px-4 py-5 lg:px-6 print:p-0">
           <div className="mx-auto w-full max-w-[1800px]">{children}</div>
         </main>
       </div>
@@ -187,34 +186,3 @@ export function SocShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Unacknowledged critical notifications (last 24h). Polls slowly; the server shares one count across tabs.
-function NotificationBell({ className, active }: { className: string; active: boolean }) {
-  const [unread, setUnread] = useState<number | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const load = () => {
-      if (document.visibilityState === 'hidden') return;
-      fetch('/api/notifications/count', { cache: 'no-store' })
-        .then((response) => response.json())
-        .then((payload: { unread: number | null }) => { if (!cancelled) setUnread(payload.unread); })
-        .catch(() => undefined);
-    };
-    load();
-    const timer = window.setInterval(load, 60_000);
-    document.addEventListener('visibilitychange', load);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', load);
-    };
-  }, [active]);
-
-  const label = unread ? `${unread} notification${unread === 1 ? '' : 's'} need attention` : 'Notifications';
-  return (
-    <Link href="/notifications" className={`${className} relative ${active ? 'border-brand-500/40 text-brand-200' : ''}`} title={label} aria-label={label}>
-      <Bell className="h-5 w-5" />
-      {unread ? <span className="absolute -right-1.5 -top-1.5 min-w-[1.25rem] rounded-full bg-red-600 px-1 text-center text-[11px] font-semibold leading-5 text-white">{unread > 99 ? '99+' : unread}</span> : null}
-    </Link>
-  );
-}

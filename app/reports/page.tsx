@@ -1,11 +1,5 @@
-import { ModulePlaceholder } from '@/components/soc/module-placeholder';
+import { ReportsPage } from '@/components/reports/reports-page';
 
-export default function ReportsPage() {
-  return (
-    <ModulePlaceholder
-      title="Reports"
-      description="SOC reporting and export workspace."
-      primaryLink={{ href: '/', label: 'Back to overview' }}
-    />
-  );
+export default function Page() {
+  return <ReportsPage />;
 }

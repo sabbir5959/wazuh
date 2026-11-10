@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import { STATUS_LABELS, type Incident, type IncidentStatus } from '@/lib/wazuh/incident-types';
 import { ENTITY_TYPES, parseEntity, type Entity, type EntityType } from '@/lib/wazuh/investigation-entities';
@@ -58,41 +58,6 @@ export async function sendIncident(url: string, method: 'POST' | 'PATCH', body: 
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload?.incident) throw new Error(payload?.message || `Request failed (${response.status})`);
   return payload.incident;
-}
-
-const ANALYST_KEY = 'soc-analyst-name';
-
-// The dashboard has no login, so this name is what the activity log records for this browser.
-export function useAnalystName() {
-  const [name, setName] = useState('');
-
-  useEffect(() => {
-    try {
-      setName(window.localStorage.getItem(ANALYST_KEY) ?? '');
-    } catch {
-      // Storage can be blocked; the field still works for this visit.
-    }
-  }, []);
-
-  const update = (next: string) => {
-    setName(next);
-    try {
-      window.localStorage.setItem(ANALYST_KEY, next);
-    } catch {
-      // See above.
-    }
-  };
-
-  return [name, update] as const;
-}
-
-export function AnalystField({ name, onChange }: { name: string; onChange: (value: string) => void }) {
-  return (
-    <label className="block text-sm text-slate-400">
-      Acting as
-      <input value={name} onChange={(event) => onChange(event.target.value)} maxLength={80} placeholder="Your name" className={`${FIELD} mt-1`} />
-    </label>
-  );
 }
 
 export function EntityEditor({ entities, onChange, disabled }: { entities: Entity[]; onChange: (next: Entity[]) => void; disabled?: boolean }) {

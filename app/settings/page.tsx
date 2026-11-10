@@ -1,11 +1,5 @@
-import { ModulePlaceholder } from '@/components/soc/module-placeholder';
+import { SettingsPage } from '@/components/settings/settings-page';
 
-export default function SettingsPage() {
-  return (
-    <ModulePlaceholder
-      title="Settings"
-      description="Platform configuration, branding, and operational settings."
-      primaryLink={{ href: '/', label: 'Back to overview' }}
-    />
-  );
+export default function Page() {
+  return <SettingsPage />;
 }

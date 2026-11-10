@@ -1,283 +1,252 @@
 "use client";
 
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertOctagon, ArrowRight, BellRing, CheckCheck, CheckCircle2, FolderPlus, Info, Loader2, Mail, Monitor, RotateCcw } from 'lucide-react';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { CheckCircle2, ChevronDown, Loader2, Mail, MessageSquare, Save, Send, XCircle } from 'lucide-react';
 import { PageFrame } from '@/components/soc/page-frame';
-import { MetricCard } from '@/components/soc/metric-card';
-import { EmptyState } from '@/components/soc/empty-state';
-import { TimeControls, formatTimeTick, usePageTime } from '@/components/soc/live-controls';
 import { useApi } from '@/components/soc/use-api';
-import { AnalystField, useAnalystName } from '@/components/incidents/incident-ui';
-import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
 import { timeAgo } from '@/lib/wazuh/priority';
-import type { AlertDelivery } from '@/lib/wazuh/manager-client';
-import type { NotificationFeed, NotificationGroup } from '@/lib/wazuh/notifications';
+import type { DeliveryLogEntry } from '@/lib/wazuh/notification-settings';
 
-type Payload = { status: 'connected' | 'demo' | 'error'; message?: string; updatedAt: string; feed: NotificationFeed | null; delivery: AlertDelivery | null };
-type View = 'new' | 'all';
+type Estimate = Array<{ level: number; groups: number; alerts: number; top: Array<{ ruleId: string; description: string; agent: string; count: number; level: number }> }>;
+
+type Payload = {
+  status: 'connected' | 'error';
+  message?: string;
+  settings: {
+    discord: { enabled: boolean; mention: string; configured: boolean; webhookMasked: string };
+    minLevel: number;
+    cooldownMinutes: number;
+    mutedRules: string[];
+    updatedAt: string | null;
+    updatedBy: string | null;
+  };
+  state: { lastCheckedAt: string | null; log: DeliveryLogEntry[] };
+  estimate: Estimate | null;
+};
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
-const BUTTON = 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm transition disabled:opacity-50';
-const fmt = (value: number) => value.toLocaleString();
+const FIELD = 'mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40';
+const LEVELS = [
+  { value: 10, label: 'Level 10+ — high and critical' },
+  { value: 12, label: 'Level 12+ — critical (recommended)' },
+  { value: 14, label: 'Level 14+ — severe critical only' },
+  { value: 15, label: 'Level 15 — maximum only' }
+];
+const COOLDOWNS = [15, 30, 60, 120, 240];
 
-async function post(body: Record<string, unknown>) {
-  const response = await fetch('/api/notifications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.message || `Request failed (${response.status})`);
-}
-
-function DeliveryStrip({ delivery }: { delivery: AlertDelivery | null }) {
-  if (!delivery) return null;
-  const email = delivery.email;
-  const emailOn = Boolean(email?.enabled && email.recipients > 0 && !email.placeholderRecipient);
-  const outbound = delivery.integrations.filter((item) => !['virustotal', 'custom-abuseipdb.py', 'custom-abuseipdb'].includes(item.name));
-  const nobody = !emailOn && outbound.length === 0;
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <div className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${nobody ? 'border-amber-500/30 bg-amber-500/[0.07]' : 'border-white/10 bg-white/[0.03]'} text-slate-300`}>
-      {nobody ? <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" /> : <Mail className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />}
-      <div className="space-y-1">
-        <div>
-          <span className="text-slate-400">Wazuh email alerts:</span>{' '}
-          {email == null ? 'unknown' : emailOn ? <span className="text-emerald-300">on (level {email.alertLevel ?? '?'}+, {email.recipients} recipient{email.recipients === 1 ? '' : 's'})</span> : <span className="text-amber-200">off{email.placeholderRecipient ? ' — recipient is still the example address' : ''}</span>}
-          <span className="mx-2 text-slate-600">·</span>
-          <span className="text-slate-400">Chat / paging integrations:</span> {outbound.length ? outbound.map((item) => item.name).join(', ') : <span className="text-amber-200">none</span>}
-        </div>
-        {nobody ? <div className="text-slate-400">Nobody is notified outside this dashboard, so check this page regularly. Enable <code className="text-slate-300">email_notification</code> or a Slack/Teams integration in the manager&apos;s <code className="text-slate-300">ossec.conf</code> to get alerts pushed.</div> : null}
-      </div>
-    </div>
-  );
-}
-
-function GroupCard({
-  group,
-  selected,
-  busy,
-  onToggle,
-  onAck,
-  onReopen,
-  onCreateIncident,
-  linkParams
-}: {
-  group: NotificationGroup;
-  selected: boolean;
-  busy: boolean;
-  onToggle: () => void;
-  onAck: () => void;
-  onReopen: () => void;
-  onCreateIncident: () => void;
-  linkParams: Record<string, string>;
-}) {
-  const isNew = group.state === 'new';
-  const investigate = `/investigations?${new URLSearchParams({ type: 'agent', value: group.agent, ...linkParams })}`;
-  const alerts = `/alerts?${new URLSearchParams({ ruleId: group.ruleId, agent: group.agent, ...linkParams })}`;
-  return (
-    <div className={`rounded-lg border p-4 transition ${isNew ? 'border-white/15 bg-surface/90' : 'border-white/[0.06] bg-surface/50 opacity-75'} ${selected ? 'ring-1 ring-brand-500/60' : ''}`}>
-      <div className="flex gap-3">
-        {isNew ? <input type="checkbox" checked={selected} onChange={onToggle} aria-label="Select notification" className="mt-1 h-4 w-4 shrink-0 accent-brand-500" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs font-medium text-slate-200">
-              <span className="h-2 w-2 rounded-full" style={{ background: STATUS_COLORS.critical }} />Level {group.level}
-            </span>
-            {group.reopened ? <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-200">New alerts since acknowledged</span> : null}
-            {group.incidentId ? <Link href={`/incidents/${encodeURIComponent(group.incidentId)}`} className="rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-xs text-sky-200 hover:bg-sky-500/20">{group.incidentId}</Link> : null}
-            <span className="ml-auto whitespace-nowrap text-xs text-slate-500" title={group.lastSeen ? new Date(group.lastSeen).toLocaleString() : undefined}>{group.lastSeen ? `last ${timeAgo(group.lastSeen)}` : ''}</span>
-          </div>
-          <div className="mt-1.5 text-base font-medium text-white">{group.description}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-400">
-            <span className="inline-flex items-center gap-1"><Monitor className="h-3.5 w-3.5" />{group.agent}</span>
-            <span><span className="tabular-nums text-slate-200">{fmt(group.count)}</span> alert{group.count === 1 ? '' : 's'}</span>
-            {group.firstSeen && group.count > 1 ? <span>since {timeAgo(group.firstSeen)}</span> : null}
-            <span className="text-slate-500">Rule {group.ruleId}</span>
-          </div>
-          {group.sourceIps.length || group.techniques.length ? (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {group.sourceIps.map((ip) => <Link key={ip} href={`/threat-intelligence?${new URLSearchParams({ ioc: ip, ...linkParams })}`} title="Look up in Threat Intelligence" className="rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[11px] text-slate-300 hover:border-brand-500/40 hover:text-white">{ip}</Link>)}
-              {group.techniques.map((id) => <span key={id} className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-[11px] text-brand-300">{id}</span>)}
-            </div>
-          ) : null}
-          {group.ack ? (
-            <div className="mt-2 text-xs text-slate-500">
-              Acknowledged by <span className="text-slate-300">{group.ack.by}</span> {timeAgo(group.ack.at)}{group.ack.note ? <> — <span className="text-slate-400">{group.ack.note}</span></> : null}
-            </div>
-          ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
-            {isNew
-              ? <button type="button" disabled={busy} onClick={onAck} className={`${BUTTON} border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20`}><CheckCheck className="h-4 w-4" />Acknowledge</button>
-              : <button type="button" disabled={busy} onClick={onReopen} className={`${BUTTON} border-white/10 text-slate-300 hover:bg-white/[0.06]`}><RotateCcw className="h-4 w-4" />Reopen</button>}
-            {!group.incidentId ? <button type="button" disabled={busy} onClick={onCreateIncident} className={`${BUTTON} border-white/10 text-slate-300 hover:bg-white/[0.06]`}><FolderPlus className="h-4 w-4" />Create incident</button> : null}
-            <Link href={alerts} className={`${BUTTON} border-white/10 text-slate-300 hover:bg-white/[0.06]`}>View alerts</Link>
-            <Link href={investigate} className={`${BUTTON} border-white/10 text-slate-300 hover:bg-white/[0.06]`}>Investigate <ArrowRight className="h-4 w-4" /></Link>
-          </div>
-        </div>
+    <div className="flex gap-3">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-brand-500/40 bg-brand-500/10 text-xs font-semibold text-brand-200">{n}</span>
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium text-white">{title}</div>
+        <div className="mt-1 text-sm text-slate-400">{children}</div>
       </div>
     </div>
   );
 }
 
 export function NotificationsPage() {
-  const time = usePageTime({ defaultRefreshSeconds: 60 });
   const [tick, setTick] = useState(0);
-  const { data, initialLoading, loading, error } = useApi<Payload>(time.timeQuery ? `/api/notifications?${time.timeQuery}` : null, time.tick + tick);
-  const [actor, setActor] = useAnalystName();
-  const [view, setView] = useState<View>('new');
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
+  const { data, initialLoading, error } = useApi<Payload>('/api/notifications', tick);
 
-  const feed = data?.feed ?? null;
-  const groups = useMemo(() => (feed?.groups ?? []).filter((group) => view === 'all' || group.state === 'new'), [feed, view]);
-  const newGroups = (feed?.groups ?? []).filter((group) => group.state === 'new');
-  const affectedAgents = new Set((feed?.groups ?? []).map((group) => group.agent)).size;
-  const selectedNew = newGroups.filter((group) => selected.has(group.key));
+  const [enabled, setEnabled] = useState(false);
+  const [webhook, setWebhook] = useState('');
+  const [mention, setMention] = useState('');
+  const [minLevel, setMinLevel] = useState(12);
+  const [cooldown, setCooldown] = useState(30);
+  const [muted, setMuted] = useState('');
+  const [busy, setBusy] = useState<'save' | 'test' | null>(null);
+  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [showHelp, setShowHelp] = useState(false);
 
-  const run = async (work: () => Promise<void>, okText: string) => {
-    if (!actor.trim()) {
-      setMessage({ tone: 'error', text: 'Enter your name in "Acting as" first, so the team knows who acted.' });
-      return;
-    }
-    setBusy(true);
+  // Load saved values into the form once (and again after a save).
+  useEffect(() => {
+    if (!data?.settings) return;
+    const s = data.settings;
+    setEnabled(s.discord.enabled);
+    setMention(s.discord.mention.replace(/^<@&(\d+)>$/, '$1'));
+    setMinLevel(s.minLevel);
+    setCooldown(s.cooldownMinutes);
+    setMuted(s.mutedRules.join(', '));
+    setWebhook('');
+    setShowHelp(!s.discord.configured);
+  }, [data?.settings]);
+
+  const settings = data?.settings;
+  const estimate = data?.estimate?.find((row) => row.level === minLevel) ?? null;
+
+  const request = async (kind: 'save' | 'test') => {
+    setBusy(kind);
     setMessage(null);
     try {
-      await work();
-      setMessage({ tone: 'ok', text: okText });
-      setSelected(new Set());
-      setNote('');
+      const response = await fetch(kind === 'save' ? '/api/notifications' : '/api/notifications/test', {
+        method: kind === 'save' ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(kind === 'save'
+          ? { discord: { enabled, webhookUrl: webhook, mention }, minLevel, cooldownMinutes: cooldown, mutedRules: muted.split(/[\s,]+/).filter(Boolean) }
+          : { webhookUrl: webhook })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.message || `Request failed (${response.status})`);
+      setMessage({ tone: 'ok', text: kind === 'save' ? (enabled ? 'Saved. Discord delivery is on; new alerts are checked every minute.' : 'Saved. Discord delivery is off.') : 'Test message sent. Check your Discord channel.' });
       setTick((value) => value + 1);
     } catch (reason) {
       setMessage({ tone: 'error', text: reason instanceof Error ? reason.message : 'Request failed' });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
-  const acknowledge = (targets: NotificationGroup[]) => run(
-    () => post({ action: 'ack', actor, note, items: targets.map((group) => ({ key: group.key, lastSeen: group.lastSeen })) }),
-    `Acknowledged ${targets.length} notification${targets.length === 1 ? '' : 's'}.`
-  );
-
-  const reopen = (group: NotificationGroup) => run(() => post({ action: 'reopen', actor, items: [{ key: group.key }] }), 'Notification reopened.');
-
-  const createIncident = (group: NotificationGroup) => run(async () => {
-    const response = await fetch('/api/incidents', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        actor,
-        title: `${group.description} on ${group.agent}`,
-        severity: 'critical',
-        summary: `Opened from the notification center: ${group.count} level ${group.level} alert${group.count === 1 ? '' : 's'} from rule ${group.ruleId} on ${group.agent}.`,
-        entities: [{ type: 'agent', value: group.agent }, { type: 'rule', value: group.ruleId }, ...group.sourceIps.slice(0, 3).map((ip) => ({ type: 'ip', value: ip }))],
-        evidence: { alertCount: group.count, critical: group.count, high: 0, firstSeen: group.firstSeen, lastSeen: group.lastSeen, rules: [{ id: group.ruleId, description: group.description, level: group.level, count: group.count }], tactics: group.tactics }
-      })
-    });
-    const payload = await response.json().catch(() => null);
-    if (!response.ok || !payload?.incident?.id) throw new Error(payload?.message || 'Could not create the incident');
-    await post({ action: 'link', actor, incidentId: payload.incident.id, items: [{ key: group.key }] });
-    await post({ action: 'ack', actor, note: `Incident ${payload.incident.id} opened`, items: [{ key: group.key, lastSeen: group.lastSeen }] });
-  }, 'Incident created and linked.');
-
-  const toggle = (key: string) => setSelected((current) => {
-    const next = new Set(current);
-    if (next.has(key)) next.delete(key); else next.add(key);
-    return next;
-  });
+  const active = Boolean(settings?.discord.enabled && settings.discord.configured);
 
   return (
     <PageFrame
       eyebrow="Response"
       title="Notifications"
-      description={`Critical Wazuh alerts (level ${feed?.threshold ?? 12}+), grouped by rule and agent. Acknowledge what you have handled; new alerts in a handled group bring it back.`}
-      actions={<div className="flex flex-col items-start gap-2 xl:items-end"><TimeControls time={time} refreshing={loading} /><div className="text-sm text-slate-500">Updated {data?.updatedAt ? new Date(data.updatedAt).toLocaleTimeString() : '—'}</div></div>}
+      description="Send critical Wazuh alerts to your team's Discord channel. The dashboard checks for new alerts every minute."
+      actions={
+        settings ? (
+          <div className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${active ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>
+            <span className={`h-2 w-2 rounded-full ${active ? 'bg-emerald-400' : 'bg-slate-500'}`} />
+            {active ? `Delivering to Discord${data?.state.lastCheckedAt ? ` · checked ${timeAgo(data.state.lastCheckedAt)}` : ''}` : 'Delivery is off'}
+          </div>
+        ) : null
+      }
     >
-      <DeliveryStrip delivery={data?.delivery ?? null} />
+      {error || data?.status === 'error' ? <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error ?? data?.message}</div> : null}
+      {initialLoading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading notification settings…</div> : null}
 
-      {error ? <EmptyState title="Notifications unavailable" description={error} /> : null}
-      {data && data.status !== 'connected' ? <EmptyState title="Notifications unavailable" description={data.message ?? 'The Wazuh Indexer could not be reached.'} /> : null}
-      {initialLoading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading critical alerts from Wazuh Indexer…</div> : null}
-
-      {feed ? (
-        <>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard label="Need attention" value={fmt(newGroups.length)} hint="notifications not yet acknowledged" icon={BellRing} accent="border-red-500/30 bg-red-500/10 text-red-300" />
-            <MetricCard label="Critical alerts" value={fmt(feed.totalAlerts)} hint={`level ${feed.threshold}+ in this time range`} icon={AlertOctagon} />
-            <MetricCard label="Affected agents" value={fmt(affectedAgents)} icon={Monitor} accent="border-sky-500/30 bg-sky-500/10 text-sky-300" />
-            <MetricCard label="Acknowledged" value={fmt(feed.groups.length - newGroups.length)} hint={`of ${fmt(feed.groups.length)} notifications`} icon={CheckCheck} accent="border-emerald-500/30 bg-emerald-500/10 text-emerald-300" />
-          </section>
-
-          <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="min-w-0 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex rounded-md border border-white/10 p-0.5 text-sm">
-                  {(['new', 'all'] as const).map((item) => (
-                    <button key={item} type="button" onClick={() => setView(item)} className={`rounded px-3 py-1.5 transition ${view === item ? 'bg-white/[0.08] text-white' : 'text-slate-400 hover:text-slate-200'}`}>
-                      {item === 'new' ? `Need attention (${newGroups.length})` : `All (${feed.groups.length})`}
-                    </button>
-                  ))}
-                </div>
-                {newGroups.length ? (
-                  <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <button type="button" onClick={() => setSelected(selectedNew.length === newGroups.length ? new Set() : new Set(newGroups.map((group) => group.key)))} className="text-slate-400 hover:text-white">
-                      {selectedNew.length === newGroups.length ? 'Clear selection' : 'Select all'}
-                    </button>
-                    <button type="button" disabled={busy || selectedNew.length === 0} onClick={() => void acknowledge(selectedNew)} className={`${BUTTON} border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20`}>
-                      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}Acknowledge selected ({selectedNew.length})
-                    </button>
+      {settings ? (
+        <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="min-w-0 space-y-5">
+            {/* Discord channel */}
+            <div className={PANEL}>
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="rounded-md border border-indigo-400/30 bg-indigo-500/10 p-2 text-indigo-300"><MessageSquare className="h-5 w-5" /></span>
+                  <div>
+                    <h2 className="text-base font-semibold text-white">Discord</h2>
+                    <p className="text-xs text-slate-500">{settings.discord.configured ? `Webhook saved: ${settings.discord.webhookMasked}` : 'No webhook saved yet'}</p>
                   </div>
-                ) : null}
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-300">
+                  <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} className="h-4 w-4 accent-brand-500" />
+                  Send alerts to Discord
+                </label>
               </div>
 
-              {message ? <div className={`rounded-md border px-3 py-2 text-sm ${message.tone === 'error' ? 'border-red-500/30 bg-red-500/10 text-red-200' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'}`}>{message.text}</div> : null}
-
-              {groups.length === 0 ? (
-                <div className={`${PANEL} py-10 text-center text-sm text-slate-400`}>
-                  <CheckCircle2 className="mx-auto mb-2 h-6 w-6 text-emerald-400" />
-                  {view === 'new' ? 'All caught up. Nothing needs attention in this time range.' : 'No critical alerts in this time range.'}
+              <button type="button" onClick={() => setShowHelp((value) => !value)} className="mb-3 inline-flex items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
+                <ChevronDown className={`h-4 w-4 transition ${showHelp ? 'rotate-180' : ''}`} /> How to get a webhook URL
+              </button>
+              {showHelp ? (
+                <div className="mb-4 space-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4">
+                  <Step n={1} title="Open the channel settings">In Discord, hover the channel that should receive alerts (e.g. #soc-alerts) and click the gear icon (Edit Channel). You need the Manage Webhooks permission.</Step>
+                  <Step n={2} title="Create a webhook">Go to Integrations → Webhooks → New Webhook. Name it e.g. &ldquo;Wazuh SOC&rdquo;.</Step>
+                  <Step n={3} title="Copy the URL and paste it below">Click &ldquo;Copy Webhook URL&rdquo;, paste it here, press Send test, then Save. Treat the URL like a password: anyone with it can post to the channel.</Step>
                 </div>
-              ) : groups.map((group) => (
-                <GroupCard
-                  key={group.key}
-                  group={group}
-                  selected={selected.has(group.key)}
-                  busy={busy}
-                  onToggle={() => toggle(group.key)}
-                  onAck={() => void acknowledge([group])}
-                  onReopen={() => void reopen(group)}
-                  onCreateIncident={() => void createIncident(group)}
-                  linkParams={time.linkParams}
-                />
-              ))}
-              {feed.truncated ? <p className="text-sm text-slate-500">Showing the top rule and agent combinations only. Narrow the time range to see the rest.</p> : null}
+              ) : null}
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="block text-sm text-slate-400 md:col-span-2">
+                  Webhook URL {settings.discord.configured ? <span className="text-slate-600">(leave empty to keep the saved one)</span> : null}
+                  <input value={webhook} onChange={(event) => setWebhook(event.target.value)} type="password" autoComplete="off" placeholder={settings.discord.configured ? settings.discord.webhookMasked : 'https://discord.com/api/webhooks/…'} className={`${FIELD} font-mono`} />
+                </label>
+                <label className="block text-sm text-slate-400">
+                  Ping <span className="text-slate-600">(optional)</span>
+                  <input value={mention} onChange={(event) => setMention(event.target.value)} placeholder="@here, or a role ID" className={FIELD} />
+                  <span className="mt-1 block text-xs text-slate-600">Role ID: Server Settings → Roles → right-click role → Copy Role ID.</span>
+                </label>
+                <div className="flex items-end">
+                  <button type="button" disabled={busy !== null || (!webhook.trim() && !settings.discord.configured)} onClick={() => void request('test')} className="inline-flex items-center gap-2 rounded-md border border-white/10 px-4 py-2.5 text-sm text-slate-200 hover:bg-white/[0.06] disabled:opacity-50">
+                    {busy === 'test' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Send test message
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <aside className="space-y-4">
-              <div className={PANEL}>
-                <AnalystField name={actor} onChange={setActor} />
-                <label className="mt-3 block text-sm text-slate-400">
-                  Note for acknowledgements <span className="text-slate-600">(optional)</span>
-                  <input value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="e.g. blocked on firewall, false positive" className="mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40" />
+            {/* What to send */}
+            <div className={PANEL}>
+              <h2 className="text-base font-semibold text-white">What to send</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Alerts are grouped by rule and agent, so a rule firing 150 times is one Discord message.</p>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                <label className="block text-sm text-slate-400">
+                  Minimum alert level
+                  <select value={minLevel} onChange={(event) => setMinLevel(Number(event.target.value))} className={FIELD}>
+                    {LEVELS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                  </select>
                 </label>
-                <p className="mt-2 text-xs text-slate-500">The dashboard has no login, so this name is what the team sees next to your actions.</p>
-              </div>
-              <div className={PANEL}>
-                <h2 className="text-base font-semibold text-white">Critical alerts over time</h2>
-                <p className="mt-0.5 text-xs text-slate-500">Level {feed.threshold}+ per {feed.intervalLabel}</p>
-                <div className="mt-3 h-[140px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={feed.timeline} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
-                      <XAxis dataKey="time" tickFormatter={(value) => formatTimeTick(value, time.spanMs)} minTickGap={40} tick={{ fill: CHART_COLORS.axis, fontSize: 10 }} axisLine={false} tickLine={false} />
-                      <Tooltip contentStyle={CHART_TOOLTIP_STYLE} cursor={{ fill: CHART_COLORS.cursor, fillOpacity: 0.15 }} labelFormatter={(value) => new Date(String(value)).toLocaleString()} formatter={(value) => [fmt(Number(value)), 'Alerts']} />
-                      <Bar dataKey="count" fill={STATUS_COLORS.critical} radius={[3, 3, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                <label className="block text-sm text-slate-400">
+                  Repeat the same alert at most every
+                  <select value={cooldown} onChange={(event) => setCooldown(Number(event.target.value))} className={FIELD}>
+                    {COOLDOWNS.map((minutes) => <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes} minutes` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`}</option>)}
+                  </select>
+                  <span className="mt-1 block text-xs text-slate-600">Alerts held back are counted in the next message.</span>
+                </label>
+                <label className="block text-sm text-slate-400">
+                  Never send these rule IDs <span className="text-slate-600">(optional)</span>
+                  <input value={muted} onChange={(event) => setMuted(event.target.value)} placeholder="e.g. 5108, 100514" className={FIELD} />
+                </label>
+                <div className="text-sm text-slate-400">
+                  Dashboard link in messages
+                  <div className="mt-1 text-xs text-slate-500">Message titles open this dashboard&apos;s Alerts page. The link is set once for the whole platform on the <Link href="/settings" className="text-brand-300 hover:text-brand-200">Settings</Link> page.</div>
                 </div>
               </div>
-            </aside>
-          </section>
-        </>
+
+              {estimate ? (
+                <div className="mt-4 rounded-md border border-white/10 bg-white/[0.02] p-4 text-sm">
+                  <div className="text-slate-300">
+                    In the last 24 hours this would have sent about <span className="font-semibold text-white">{estimate.groups}</span> notification{estimate.groups === 1 ? '' : 's'} ({estimate.alerts.toLocaleString()} alerts).
+                  </div>
+                  {estimate.top.length ? (
+                    <ul className="mt-2 space-y-1 text-xs text-slate-400">
+                      {estimate.top.map((row) => <li key={`${row.ruleId}-${row.agent}`} className="truncate">L{row.level} · {row.description} — {row.agent} <span className="text-slate-500">({row.count})</span></li>)}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Email placeholder */}
+            <div className={`${PANEL} opacity-60`}>
+              <div className="flex items-center gap-3">
+                <span className="rounded-md border border-white/10 bg-white/[0.04] p-2 text-slate-400"><Mail className="h-5 w-5" /></span>
+                <div>
+                  <h2 className="text-base font-semibold text-white">Email</h2>
+                  <p className="text-xs text-slate-500">Coming later. The same alerts and rules above will apply.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button type="button" disabled={busy !== null} onClick={() => void request('save')} className="inline-flex items-center gap-2 rounded-md border border-brand-500/40 bg-brand-500/15 px-5 py-2.5 text-sm font-medium text-brand-100 hover:bg-brand-500/25 disabled:opacity-50">
+                {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save settings
+              </button>
+            </div>
+            {message ? <div className={`rounded-md border px-3 py-2 text-sm ${message.tone === 'error' ? 'border-red-500/30 bg-red-500/10 text-red-200' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'}`}>{message.text}</div> : null}
+            {settings.updatedAt ? <p className="text-xs text-slate-500">Last changed by {settings.updatedBy ?? 'unknown'} {timeAgo(settings.updatedAt)}.</p> : null}
+          </div>
+
+          {/* Delivery log */}
+          <aside className={`${PANEL} h-fit`}>
+            <h2 className="text-base font-semibold text-white">Delivery log</h2>
+            <p className="mt-0.5 text-xs text-slate-500">Last {data?.state.log.length ?? 0} deliveries and errors</p>
+            <ul className="mt-4 space-y-3">
+              {(data?.state.log ?? []).length === 0 ? <li className="text-sm text-slate-500">Nothing sent yet.</li> : null}
+              {(data?.state.log ?? []).map((entry, index) => (
+                <li key={`${entry.at}-${index}`} className="flex gap-2 text-sm">
+                  {entry.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />}
+                  <div className="min-w-0">
+                    <div className="text-slate-200">{entry.summary}</div>
+                    {entry.error ? <div className="text-xs text-red-300">{entry.error}</div> : null}
+                    <div className="text-xs text-slate-500" title={new Date(entry.at).toLocaleString()}>{entry.kind === 'test' ? 'Test · ' : ''}{timeAgo(entry.at)}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        </section>
       ) : null}
     </PageFrame>
   );

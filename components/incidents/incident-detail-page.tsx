@@ -7,13 +7,13 @@ import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import { PageFrame } from '@/components/soc/page-frame';
 import { useApi } from '@/components/soc/use-api';
 import { formatAbsolute } from '@/lib/discover/date-math';
-import { INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentStatus } from '@/lib/wazuh/incident-types';
+import { CURRENT_USER, INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentStatus } from '@/lib/wazuh/incident-types';
 import type { Investigation, InvestigationEvent } from '@/lib/wazuh/investigation';
 import type { Entity } from '@/lib/wazuh/investigation-entities';
 import { timeAgo } from '@/lib/wazuh/priority';
 import { severityLabelFromLevel, severityLabelTitle } from '@/lib/wazuh/severity';
 import type { SeverityLabel } from '@/lib/wazuh/types';
-import { AnalystField, EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, SECONDARY_BUTTON, SeverityBadge, SeveritySelect, StatusBadge, entityLabel, sendIncident, useAnalystName } from './incident-ui';
+import { EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, SECONDARY_BUTTON, SeverityBadge, SeveritySelect, StatusBadge, entityLabel, sendIncident } from './incident-ui';
 
 type IncidentPayload = { status: 'connected'; incident: Incident };
 type EvidencePayload = (Investigation & { status: 'connected' }) | { status: 'error'; message: string };
@@ -246,7 +246,7 @@ function Activity({ incident, busy, onSave }: { incident: Incident; busy: boolea
   );
 }
 
-function Controls({ incident, busy, actor, onActorChange, onSave }: { incident: Incident; busy: boolean; actor: string; onActorChange: (value: string) => void; onSave: (patch: Patch) => Promise<boolean> }) {
+function Controls({ incident, busy, onSave }: { incident: Incident; busy: boolean; onSave: (patch: Patch) => Promise<boolean> }) {
   const [closing, setClosing] = useState<IncidentStatus | null>(null);
   const [closeNote, setCloseNote] = useState('');
   const [assignee, setAssignee] = useState(incident.assignee ?? '');
@@ -316,12 +316,10 @@ function Controls({ incident, busy, actor, onActorChange, onSave }: { incident: 
           placeholder="Unassigned"
           className={`${FIELD} mt-1`}
         />
-        {actor.trim() && actor.trim() !== incident.assignee ? (
-          <button type="button" disabled={busy} onClick={() => void onSave({ assignee: actor })} className="mt-1 text-sm text-brand-300 hover:text-brand-200 disabled:opacity-50">Assign to me</button>
+        {incident.assignee !== CURRENT_USER ? (
+          <button type="button" disabled={busy} onClick={() => void onSave({ assignee: CURRENT_USER })} className="mt-1 text-sm text-brand-300 hover:text-brand-200 disabled:opacity-50">Assign to me</button>
         ) : null}
       </div>
-
-      <AnalystField name={actor} onChange={onActorChange} />
 
       <div>
         <div className="mb-1 text-sm text-slate-400">Entities</div>
@@ -343,7 +341,6 @@ function Controls({ incident, busy, actor, onActorChange, onSave }: { incident: 
 export function IncidentDetailPage({ id }: { id: string }) {
   const [tick, setTick] = useState(0);
   const { data, initialLoading, error } = useApi<IncidentPayload>(`/api/incidents/${encodeURIComponent(id)}`, tick);
-  const [actor, setActor] = useAnalystName();
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Incident | null>(null);
@@ -361,7 +358,7 @@ export function IncidentDetailPage({ id }: { id: string }) {
     setBusy(true);
     setSaveError(null);
     try {
-      setSaved(await sendIncident(`/api/incidents/${encodeURIComponent(id)}`, 'PATCH', { ...patch, actor }));
+      setSaved(await sendIncident(`/api/incidents/${encodeURIComponent(id)}`, 'PATCH', patch));
       return true;
     } catch (reason) {
       setSaveError(reason instanceof Error ? reason.message : 'Unable to save');
@@ -395,7 +392,7 @@ export function IncidentDetailPage({ id }: { id: string }) {
           <Evidence incident={incident} />
           <Activity incident={incident} busy={busy} onSave={save} />
         </div>
-        <Controls incident={incident} busy={busy} actor={actor} onActorChange={setActor} onSave={save} />
+        <Controls incident={incident} busy={busy} onSave={save} />
       </div>
     </PageFrame>
   );

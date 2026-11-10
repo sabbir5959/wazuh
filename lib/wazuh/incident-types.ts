@@ -66,3 +66,7 @@ export type IncidentSuggestion = {
   reason: string;
   evidence: IncidentEvidence;
 };
+
+// There are no user accounts yet: every action is recorded as, and "me" means, this account.
+// Replace with the logged-in user once the user section exists.
+export const CURRENT_USER = 'admin';

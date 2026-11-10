@@ -399,40 +399,63 @@ export async function getAgentDeployConfig(): Promise<AgentDeployConfig> {
   };
 }
 
-export type AlertDelivery = {
-  email: { enabled: boolean; recipients: number; placeholderRecipient: boolean; alertLevel: number | null } | null;
-  integrations: Array<{ name: string; level: number | null; groups: string | null }>;
+export type RuleDefinition = {
+  id: string;
+  level: number;
+  description: string;
+  filename: string;
+  /** `ruleset/rules` for stock Wazuh rules, `etc/rules` for local custom rules. */
+  relativeDirname: string;
+  custom: boolean;
+  status: string;
+  groups: string[];
+  mitre: string[];
+  compliance: Record<string, string[]>;
+  details: Record<string, unknown>;
 };
 
-let deliveryCache: { value: AlertDelivery; expires: number } | null = null;
+const ruleCache = new Map<string, { value: RuleDefinition | null; expires: number }>();
 
-// How Wazuh itself delivers alerts outside the dashboard (email + integrations). Read-only; cached
-// for ten minutes because it only changes when someone edits ossec.conf.
-export async function getAlertDelivery(): Promise<AlertDelivery | null> {
-  if (!isConfigured()) return null;
-  if (deliveryCache && deliveryCache.expires > Date.now()) return deliveryCache.value;
-  type Section<T> = { data?: { affected_items?: T[] } };
-  const [global, alerts, integration] = await Promise.all([
-    requestManager<Section<{ global?: Record<string, unknown> }>>('/manager/configuration?section=global'),
-    requestManager<Section<{ alerts?: Record<string, unknown> }>>('/manager/configuration?section=alerts'),
-    requestManager<Section<{ integration?: Array<Record<string, unknown>> }>>('/manager/configuration?section=integration')
-  ]);
-  const g = global.data.data?.affected_items?.[0]?.global ?? {};
-  const recipients = (Array.isArray(g.email_to) ? g.email_to : typeof g.email_to === 'string' ? [g.email_to] : []).map(String);
-  const level = Number(alerts.data.data?.affected_items?.[0]?.alerts?.email_alert_level);
-  const value: AlertDelivery = {
-    email: global.status === 200 ? {
-      enabled: g.email_notification === 'yes',
-      recipients: recipients.length,
-      placeholderRecipient: recipients.some((address) => address.endsWith('@example.wazuh.com')),
-      alertLevel: Number.isFinite(level) ? level : null
-    } : null,
-    integrations: (integration.data.data?.affected_items?.[0]?.integration ?? []).map((item) => ({
-      name: String(item.name ?? 'unknown'),
-      level: item.level != null && Number.isFinite(Number(item.level)) ? Number(item.level) : null,
-      groups: typeof item.group === 'string' ? item.group : null
-    }))
-  };
-  deliveryCache = { value, expires: Date.now() + 10 * 60 * 1000 };
-  return value;
+// Rule definitions from the manager's loaded ruleset. Cached for ten minutes; rules change rarely.
+export async function getRuleDefinitions(ids: string[]): Promise<Record<string, RuleDefinition | null>> {
+  const out: Record<string, RuleDefinition | null> = {};
+  const wanted = [...new Set(ids.filter((id) => /^\d{1,10}$/.test(id)))];
+  const missing = wanted.filter((id) => {
+    const hit = ruleCache.get(id);
+    if (hit && hit.expires > Date.now()) { out[id] = hit.value; return false; }
+    return true;
+  });
+  if (!missing.length || !isConfigured()) return out;
+  for (let index = 0; index < missing.length; index += 100) {
+    const chunk = missing.slice(index, index + 100);
+    const response = await requestManager<{ data?: { affected_items?: Array<Record<string, any>> } }>(`/rules?rule_ids=${chunk.join(',')}&limit=${chunk.length}`);
+    const found = new Map((response.data.data?.affected_items ?? []).map((item) => [String(item.id), item]));
+    for (const id of chunk) {
+      const item = found.get(id);
+      const value: RuleDefinition | null = item ? {
+        id,
+        level: Number(item.level ?? 0),
+        description: String(item.description ?? ''),
+        filename: String(item.filename ?? ''),
+        relativeDirname: String(item.relative_dirname ?? ''),
+        custom: String(item.relative_dirname ?? '').startsWith('etc/'),
+        status: String(item.status ?? ''),
+        groups: Array.isArray(item.groups) ? item.groups.map(String) : [],
+        mitre: Array.isArray(item.mitre) ? item.mitre.map(String) : [],
+        compliance: Object.fromEntries(['pci_dss', 'gdpr', 'hipaa', 'nist_800_53', 'tsc', 'gpg13'].map((key) => [key, Array.isArray(item[key]) ? item[key].map(String) : []]).filter(([, values]) => (values as string[]).length)),
+        details: (item.details && typeof item.details === 'object') ? item.details : {}
+      } : null;
+      ruleCache.set(id, { value, expires: Date.now() + 10 * 60 * 1000 });
+      out[id] = value;
+    }
+  }
+  return out;
+}
+
+// For the Settings page: manager version and API reachability in one call.
+export async function getManagerInfo(): Promise<{ version: string | null; name: string | null; type: string | null }> {
+  if (!isConfigured()) return { version: null, name: null, type: null };
+  const response = await requestManager<{ data?: { affected_items?: Array<{ version?: string; name?: string; type?: string }> } }>('/manager/info');
+  const item = response.data.data?.affected_items?.[0];
+  return { version: item?.version?.replace(/^v/i, '') ?? null, name: item?.name ?? null, type: item?.type ?? null };
 }

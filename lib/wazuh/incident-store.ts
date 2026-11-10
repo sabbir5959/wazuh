@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseEntity, type Entity } from './investigation-entities';
-import { INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentEvidence, type IncidentStatus } from './incident-types';
+import { CURRENT_USER, INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentEvidence, type IncidentStatus } from './incident-types';
 import { SEVERITY_LABELS } from './severity';
 import type { SeverityLabel } from './types';
 
@@ -13,7 +13,7 @@ const MAX_TITLE = 200;
 const MAX_TEXT = 4000;
 const MAX_NAME = 80;
 const MAX_ENTITIES = 20;
-const DEFAULT_ACTOR = 'Unknown analyst';
+const DEFAULT_ACTOR = CURRENT_USER;
 
 type StoreFile = { nextNumber: number; incidents: Incident[] };
 
@@ -89,8 +89,9 @@ function cleanAssignee(value: unknown) {
   return cleanText(value, 'Assignee', MAX_NAME) || null;
 }
 
-function cleanActor(value: unknown) {
-  return (value === undefined || value === null ? '' : cleanText(value, 'Analyst name', MAX_NAME)) || DEFAULT_ACTOR;
+// Any actor sent by the browser is ignored until user accounts exist.
+function cleanActor(_value: unknown) {
+  return DEFAULT_ACTOR;
 }
 
 function cleanEntities(value: unknown): Entity[] {

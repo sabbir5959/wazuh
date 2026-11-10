@@ -77,7 +77,7 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
     items: [
       { label: 'Incidents', href: '/incidents', description: 'Case management', icon: LifeBuoy },
       { label: 'Response Actions', href: '/response', description: 'Containment and remediation', icon: Target },
-      { label: 'Notifications', href: '/notifications', description: 'Alerting and delivery', icon: Bell }
+      { label: 'Notifications', href: '/notifications', description: 'Discord alert delivery', icon: Bell }
     ]
   },
   {
@@ -90,8 +90,8 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
   {
     label: 'Reporting',
     items: [
-      { label: 'Reports', href: '/reports', description: 'Scheduled output', icon: Archive },
-      { label: 'Settings', href: '/settings', description: 'Platform configuration', icon: Settings }
+      { label: 'Reports', href: '/reports', description: 'SOC reports & PDF', icon: Archive },
+      { label: 'Settings', href: '/settings', description: 'Platform & health', icon: Settings }
     ]
   }
 ];

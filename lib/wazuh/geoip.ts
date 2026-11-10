@@ -99,3 +99,17 @@ export async function lookupIps(ips: string[]): Promise<GeoLookup> {
 
   return { available: Boolean(city || asn), anonymizerLists, items };
 }
+
+// For the Settings page: which GeoLite2 databases are on disk and when they were last updated.
+export async function geoipDatabases() {
+  return Promise.all(
+    Object.values(databases).map(async ({ file }) => {
+      try {
+        const { mtime } = await stat(path.join(DB_DIR, file));
+        return { file, present: true, updatedAt: mtime.toISOString() };
+      } catch {
+        return { file, present: false, updatedAt: null };
+      }
+    })
+  );
+}
