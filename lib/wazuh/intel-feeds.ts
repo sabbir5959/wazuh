@@ -48,10 +48,16 @@ const FEEDS: Record<FeedName, Omit<FeedStatus, 'configured'>> = {
 const CACHE_OK_MS = 24 * 60 * 60 * 1000;
 const CACHE_ERROR_MS = 10 * 60 * 1000;
 const TIMEOUT_MS = 8000;
+// Background enrichment never blocks a page, so it can wait for OTX, which often takes 10+ seconds per IP.
+const BULK_TIMEOUT_MS = 25000;
+// OTX slows down sharply when it gets many parallel requests, so background checks queue behind this limit.
+const OTX_BULK_CONCURRENCY = 4;
 // AbuseIPDB's free tier allows 1,000 checks a day; background enrichment stops here so manual lookups keep working.
 const ABUSEIPDB_BULK_DAILY_LIMIT = 800;
 
 const cache = new Map<string, { expires: number; value: FeedResult<unknown> }>();
+// Requests already on the way, so overlapping page loads share one call per indicator.
+const inflight = new Map<string, Promise<FeedResult<unknown>>>();
 const usage = { day: '', abuseipdbBulk: 0 };
 
 function apiKey(feed: FeedName) {
@@ -65,14 +71,36 @@ export function feedStatuses(): FeedStatus[] {
 async function cached<T>(key: string, load: () => Promise<FeedResult<T>>): Promise<FeedResult<T>> {
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value as FeedResult<T>;
-  const value = await load();
-  cache.set(key, { value, expires: Date.now() + (value.status === 'ok' ? CACHE_OK_MS : CACHE_ERROR_MS) });
-  if (cache.size > 5000) cache.delete(cache.keys().next().value as string);
-  return value;
+  const running = inflight.get(key);
+  if (running) return running as Promise<FeedResult<T>>;
+  const promise = load().then((value) => {
+    cache.set(key, { value, expires: Date.now() + (value.status === 'ok' ? CACHE_OK_MS : CACHE_ERROR_MS) });
+    if (cache.size > 5000) cache.delete(cache.keys().next().value as string);
+    return value;
+  }).finally(() => inflight.delete(key));
+  inflight.set(key, promise);
+  return promise;
 }
 
-async function getJson(url: string, headers: Record<string, string>): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(url, { headers, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+function limiter(max: number) {
+  let active = 0;
+  const queue: Array<() => void> = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= max) await new Promise<void>((resolve) => queue.push(resolve));
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      queue.shift()?.();
+    }
+  };
+}
+
+const otxBulkSlot = limiter(OTX_BULK_CONCURRENCY);
+
+async function getJson(url: string, headers: Record<string, string>, timeoutMs = TIMEOUT_MS): Promise<{ status: number; body: unknown }> {
+  const response = await fetch(url, { headers, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
   const text = await response.text();
   let body: unknown = null;
   try {
@@ -143,14 +171,17 @@ const OTX_SECTION: Record<IndicatorKind, (value: string) => string> = {
   domain: () => 'domain'
 };
 
-export async function checkOtx(kind: IndicatorKind, value: string): Promise<FeedResult<OtxResult>> {
+export async function checkOtx(kind: IndicatorKind, value: string, { bulk = false } = {}): Promise<FeedResult<OtxResult>> {
   const key = apiKey('otx');
   if (!key) return { status: 'not_configured' };
   const section = OTX_SECTION[kind](value);
 
   return cached<OtxResult>(`otx:${kind}:${value}`, async () => {
     try {
-      const { status, body } = await getJson(`https://otx.alienvault.com/api/v1/indicators/${section}/${encodeURIComponent(value)}/general`, { 'X-OTX-API-KEY': key });
+      const url = `https://otx.alienvault.com/api/v1/indicators/${section}/${encodeURIComponent(value)}/general`;
+      const { status, body } = bulk
+        ? await otxBulkSlot(() => getJson(url, { 'X-OTX-API-KEY': key }, BULK_TIMEOUT_MS))
+        : await getJson(url, { 'X-OTX-API-KEY': key });
       if (status === 404) return { status: 'ok', data: { pulseCount: 0, pulses: [], link: `https://otx.alienvault.com/indicator/${section.toLowerCase()}/${encodeURIComponent(value)}` } };
       if (status !== 200) return failure('otx', status);
       const info = (body as { pulse_info?: { count?: number; pulses?: Array<Record<string, unknown>> } })?.pulse_info ?? {};

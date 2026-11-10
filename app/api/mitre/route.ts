@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
       page: filters.page,
       pageSize: filters.pageSize,
       items: [],
-      summary: { total: 0, timeline: [], topTactics: [], topTechniques: [], topAgents: [], topProducts: [], techniqueCount: 0, tacticCount: 0 }
+      summary: { total: 0, timeline: [], topTactics: [], topTechniques: [], topRules: [], topAgents: [], severity: {}, techniqueCount: 0, tacticCount: 0, affectedAgents: 0, ruleCount: 0 }
     });
   }
 }

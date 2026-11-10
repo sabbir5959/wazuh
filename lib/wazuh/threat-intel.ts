@@ -83,6 +83,8 @@ export type ThreatIntelOverview = {
   topAsns: CountRow[];
   topCountries: CountRow[];
   enrichedIps: number;
+  /** Top IPs whose feed checks were still running when the response was sent; they appear on the next load. */
+  pendingIps: number;
   geoAvailable: boolean;
   anonymizerLists: Anonymizer[];
   feeds: FeedStatus[];
@@ -229,18 +231,33 @@ function toIndicator(row: RawIp, geo: GeoInfo): IpIndicator {
   return { ...base, ...scoreIndicator(base) };
 }
 
+// How long a page load waits for reputation feeds. Anything slower keeps running in the background,
+// lands in the feed cache, and shows up on the next load instead of holding this one up.
+const ENRICH_BUDGET_MS = 2000;
+
 async function enrich(indicators: IpIndicator[]) {
   const targets = indicators.slice(0, ENRICH_LIMIT);
-  await Promise.all(targets.map(async (row) => {
-    const [abuse, otx] = await Promise.all([checkAbuseIpdb(row.ip, { bulk: true }), checkOtx('ip', row.ip)]);
+  let open = true;
+  const done = new Set<string>();
+  const work = Promise.all(targets.map(async (row) => {
+    const [abuse, otx] = await Promise.all([checkAbuseIpdb(row.ip, { bulk: true }), checkOtx('ip', row.ip, { bulk: true })]);
+    if (!open) return;
     if (abuse.status === 'ok') {
       row.abuseConfidence = abuse.data.confidence;
       row.abuseReports = abuse.data.totalReports;
     }
     if (otx.status === 'ok') row.otxPulses = otx.data.pulseCount;
     Object.assign(row, scoreIndicator(row));
-  }));
-  return targets.filter((row) => row.abuseConfidence != null || row.otxPulses != null).length;
+    done.add(row.ip);
+  })).catch(() => undefined); // keeps running after the budget; a late failure must not become an unhandled rejection
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([work, new Promise((resolve) => { timer = setTimeout(resolve, ENRICH_BUDGET_MS); })]);
+  clearTimeout(timer);
+  open = false;
+  return {
+    enrichedIps: targets.filter((row) => row.abuseConfidence != null || row.otxPulses != null).length,
+    pendingIps: targets.length - done.size
+  };
 }
 
 function rankRows(map: Map<string, number>, limit: number): CountRow[] {
@@ -265,7 +282,7 @@ export async function getThreatIntelOverview(window: TimeWindow): Promise<Threat
   }
   const rank = (a: IpIndicator, b: IpIndicator) => b.score - a.score || b.events - a.events;
   indicators.sort(rank);
-  const enrichedIps = await enrich(indicators);
+  const { enrichedIps, pendingIps } = await enrich(indicators);
   indicators.sort(rank);
 
   const verdicts: Record<Verdict, number> = { malicious: 0, suspicious: 0, low: 0 };
@@ -317,6 +334,7 @@ export async function getThreatIntelOverview(window: TimeWindow): Promise<Threat
     topAsns: rankRows(asns, 10),
     topCountries: rankRows(countries, 10),
     enrichedIps,
+    pendingIps,
     geoAvailable: lookup.available,
     anonymizerLists: lookup.anonymizerLists,
     feeds: feedStatuses()

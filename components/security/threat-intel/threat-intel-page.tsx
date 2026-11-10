@@ -24,13 +24,7 @@ const VERDICT_STYLE: Record<Verdict, { label: string; badge: string; bar: string
 
 const SEVERITY_DOT: Record<SeverityLabel, string> = { critical: 'bg-critical', high: 'bg-high', medium: 'bg-medium', low: 'bg-low' };
 
-type VerdictTab = 'risky' | Verdict | 'all';
-const VERDICT_TABS: Array<{ key: VerdictTab; label: string }> = [
-  { key: 'risky', label: 'Malicious + suspicious' },
-  { key: 'malicious', label: 'Malicious' },
-  { key: 'suspicious', label: 'Suspicious' },
-  { key: 'all', label: 'All external IPs' }
-];
+const VERDICT_ORDER: Record<Verdict, number> = { malicious: 0, suspicious: 1, low: 2 };
 
 type OverviewPayload = { status: ApiMode; message: string; updatedAt: string; overview: ThreatIntelOverview | null; feeds: FeedStatus[] };
 type LookupPayload = { status: 'connected'; updatedAt: string; result: IndicatorLookup };
@@ -319,7 +313,7 @@ function LookupBar({ value, onSubmit, loading }: { value: string; onSubmit: (val
 // --- Indicator tables -------------------------------------------------------------------------
 
 function IndicatorTable({ rows, onLookup, linkParams }: { rows: IpIndicator[]; onLookup: (ip: string) => void; linkParams: Record<string, string> }) {
-  if (rows.length === 0) return <Empty message="No external IPs match this verdict in the selected time range." />;
+  if (rows.length === 0) return <Empty message="No malicious or suspicious external IPs in the selected time range." />;
   return (
     <div className="-mx-5 overflow-x-auto">
       <table className="min-w-full text-sm">
@@ -421,8 +415,9 @@ function MaliciousFiles({ rows, checks, onLookup, linkParams }: { rows: Maliciou
 // --- Page -------------------------------------------------------------------------------------
 
 export function ThreatIntelPage() {
-  const time = usePageTime({ defaultRange: { from: 'now-7d', to: 'now' }, defaultRefreshSeconds: 300 });
-  const [tab, setTab] = useState<VerdictTab>('risky');
+  const time = usePageTime({ defaultRefreshSeconds: 0 });
+  // One list: malicious first, then suspicious (the badge shows which). Low-risk IPs are opt-in.
+  const [showLowRisk, setShowLowRisk] = useState(false);
   const [filter, setFilter] = useState('');
   const [lookupValue, setLookupValue] = useState('');
 
@@ -448,13 +443,14 @@ export function ThreatIntelPage() {
 
   const rows = useMemo(() => {
     const needle = filter.trim().toLowerCase();
-    return (data?.indicators ?? []).filter((row) => {
-      if (tab === 'risky' && row.verdict === 'low') return false;
-      if (tab !== 'risky' && tab !== 'all' && row.verdict !== tab) return false;
-      if (!needle) return true;
-      return [row.ip, row.country, row.countryCode, row.org, row.asn ? `as${row.asn}` : null].some((value) => value?.toLowerCase().includes(needle));
-    });
-  }, [data, tab, filter]);
+    return (data?.indicators ?? [])
+      .filter((row) => {
+        if (!showLowRisk && row.verdict === 'low') return false;
+        if (!needle) return true;
+        return [row.ip, row.country, row.countryCode, row.org, row.asn ? `as${row.asn}` : null].some((value) => value?.toLowerCase().includes(needle));
+      })
+      .sort((a, b) => VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict] || (b.score ?? 0) - (a.score ?? 0));
+  }, [data, showLowRisk, filter]);
 
   const runLookup = (value: string) => {
     setLookupValue(value);
@@ -508,7 +504,7 @@ export function ThreatIntelPage() {
               title="External IP indicators"
               icon={Globe2}
               subtitle={data
-                ? `${data.truncated ? 'Top ' : ''}${data.analyzedIps.toLocaleString()} IPs analyzed · ${data.publicIps.toLocaleString()} external · ${data.enrichedIps} checked against reputation feeds`
+                ? `${data.truncated ? 'Top ' : ''}${data.analyzedIps.toLocaleString()} IPs analyzed · ${data.publicIps.toLocaleString()} external · ${data.enrichedIps} checked against reputation feeds${data.pendingIps ? ` · ${data.pendingIps} still being checked, refresh in a minute` : ''}`
                 : 'Every public IP in your alerts, ranked by a transparent risk score'}
             />
             <input
@@ -519,16 +515,18 @@ export function ThreatIntelPage() {
               className="w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40 sm:w-60"
             />
           </div>
-          <div className="mb-3 flex flex-wrap gap-1 border-b border-white/10">
-            {VERDICT_TABS.map((item) => {
-              const count = !data ? null : item.key === 'all' ? data.publicIps : item.key === 'risky' ? data.verdicts.malicious + data.verdicts.suspicious : data.verdicts[item.key];
-              return (
-                <button key={item.key} type="button" onClick={() => setTab(item.key)} className={`-mb-px border-b-2 px-3 py-2 text-sm transition ${tab === item.key ? 'border-brand-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>
-                  {item.label}{count != null ? <span className="ml-1.5 tabular-nums text-slate-500">{count.toLocaleString()}</span> : null}
-                </button>
-              );
-            })}
-          </div>
+          {data ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 text-sm">
+              <div className="flex flex-wrap items-center gap-3 text-slate-400">
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-critical" /><span className="tabular-nums text-white">{data.verdicts.malicious.toLocaleString()}</span> malicious</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-high" /><span className="tabular-nums text-white">{data.verdicts.suspicious.toLocaleString()}</span> suspicious</span>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-slate-400 hover:text-slate-200">
+                <input type="checkbox" checked={showLowRisk} onChange={(event) => setShowLowRisk(event.target.checked)} className="h-4 w-4 accent-brand-500" />
+                Also show low-risk IPs <span className="tabular-nums text-slate-500">({data.verdicts.low.toLocaleString()})</span>
+              </label>
+            </div>
+          ) : null}
           {loading ? <Skeleton className="h-72" /> : <IndicatorTable rows={rows} onLookup={runLookup} linkParams={time.linkParams} />}
           {data && data.indicators.length < data.publicIps ? <p className="mt-3 text-sm text-slate-500">Showing the {data.indicators.length} highest-scoring IPs.</p> : null}
         </div>

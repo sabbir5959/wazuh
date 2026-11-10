@@ -35,7 +35,8 @@ export function parseMitreFilters(request: NextRequest) {
     ...parseModuleBaseFilters(request),
     tactic: normalizeText(params.get('tactic')),
     technique: normalizeText(params.get('technique')),
-    techniqueId: normalizeText(params.get('techniqueId'))
+    techniqueId: normalizeText(params.get('techniqueId')),
+    excludeRules: (params.get('excludeRules') ?? '').split(',').map((value) => value.trim()).filter((value) => /^\d{1,10}$/.test(value)).slice(0, 20)
   };
 }
 

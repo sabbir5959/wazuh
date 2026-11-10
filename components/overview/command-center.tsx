@@ -507,7 +507,7 @@ export function CommandCenter() {
           <ModuleTile label="File Integrity" description="Added, modified, deleted files" href="/fim" icon={FolderTree} total={fim.data?.total ?? null} loading={fim.initialLoading} />
           <ModuleTile label="Malware" description="YARA, rootcheck, suspicious" href="/malware" icon={Bug} total={malware.data?.total ?? null} loading={malware.initialLoading} />
           <ModuleTile label="MITRE ATT&CK" description="Technique-mapped alerts" href="/mitre" icon={Swords} total={mitre.data?.total ?? null} loading={mitre.initialLoading} />
-          <ModuleTile label="Vulnerabilities" description="Detected CVEs" href="/vulnerabilities" icon={Shield} total={vulns.data?.total ?? null} loading={vulns.initialLoading} />
+          <ModuleTile label="Vulnerabilities" description="Open CVEs (current state)" href="/vulnerabilities" icon={Shield} total={vulns.data?.total ?? null} loading={vulns.initialLoading} />
         </div>
       </section>
 

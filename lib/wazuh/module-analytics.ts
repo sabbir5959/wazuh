@@ -3,7 +3,7 @@ import { buildAlertQuery, normalizeText } from './query-builder';
 import { mapAlertDocument } from './alert-transform';
 import { requestIndexer } from './indexer-client';
 import { severityLabelFromLevel } from './severity';
-import { rangeClause } from './time-window';
+import { histogramFor, rangeClause } from './time-window';
 
 type SearchHit = { _source?: Record<string, unknown> };
 
@@ -161,17 +161,20 @@ function severityTotalsFromBuckets(buckets: Record<string, { doc_count?: number 
   return order.map((label) => ({ label, value: buckets[label]?.doc_count ?? 0 }));
 }
 
-function classifyMitre(source: Record<string, unknown>) {
+// `rule.mitre.id` and `rule.mitre.technique` are parallel arrays; when a technique id is given,
+// return the name at the same index instead of always the first one.
+function classifyMitre(source: Record<string, unknown>, techniqueId?: string) {
   const rule = (source.rule as Record<string, unknown> | undefined) ?? {};
   const mitre = (rule.mitre as Record<string, unknown> | undefined) ?? {};
   const ids = splitValues(mitre.id);
   const tactics = splitValues(mitre.tactic);
   const techniques = splitValues(mitre.technique);
+  const index = techniqueId ? Math.max(0, ids.indexOf(techniqueId)) : 0;
 
   return {
-    techniqueId: ids[0] ?? '',
-    technique: techniques[0] ?? '',
-    tactic: tactics[0] ?? ''
+    techniqueId: ids[index] ?? '',
+    technique: techniques[index] ?? techniques[0] ?? '',
+    tactic: tactics.join(', ')
   };
 }
 
@@ -240,48 +243,68 @@ export async function getFimModuleData({ filters, page, pageSize }: ModuleQueryC
 
   const actionFilter = moduleTextClause(['syscheck.event', 'event.action', 'data.action'], fimFilters.action ?? '');
   const pathFilter = moduleTextClause(['syscheck.path', 'file.path', 'data.path'], fimFilters.path ?? '');
-  const userFilter = moduleTextClause(['user.name', 'data.user.name', 'username'], fimFilters.user ?? '');
+  const userFilter = moduleTextClause(['syscheck.uname_after', 'user.name', 'data.user.name'], fimFilters.user ?? '');
 
   if (actionFilter) extraFilters.push(actionFilter);
   if (pathFilter) extraFilters.push(pathFilter);
   if (userFilter) extraFilters.push(userFilter);
 
+  const histogram = histogramFor(filters, 'timestamp');
   const body = buildBody(filters, page, pageSize, extraFilters, {
-    timeline: { date_histogram: { field: '@timestamp', fixed_interval: '1h', min_doc_count: 0 } },
+    timeline: { date_histogram: histogram.date_histogram, aggs: { actions: { terms: { field: 'syscheck.event', size: 5 } } } },
     actions: { terms: { field: 'syscheck.event', size: 10, missing: 'unknown' } },
-    agents: { terms: { field: 'agent.name', size: 10, missing: 'N/A' } },
-    rules: { terms: { field: 'rule.id', size: 10, missing: 'N/A' } },
-    users: { terms: { field: 'user.name', size: 10, missing: 'N/A' }, aggs: { sample: { top_hits: { size: 1, _source: ['agent.id', 'agent.name'] } }, agent_ids: { terms: { field: 'agent.id', size: 10 } }, agent_names: { terms: { field: 'agent.name', size: 10 } } } }
+    agents: { terms: { field: 'agent.name', size: 5 }, aggs: { ids: { terms: { field: 'agent.id', size: 1 } } } },
+    agent_count: { cardinality: { field: 'agent.id' } },
+    rules: { terms: { field: 'rule.id', size: 6 }, aggs: { description: { terms: { field: 'rule.description', size: 1 } } } },
+    // Wazuh's own "Top users" table is the file owner after the change, split by agent.
+    users: { terms: { field: 'syscheck.uname_after', size: 10 }, aggs: { agents: { terms: { field: 'agent.name', size: 5 }, aggs: { ids: { terms: { field: 'agent.id', size: 1 } } } } } },
+    paths: { terms: { field: 'syscheck.path', size: 10 }, aggs: { actions: { terms: { field: 'syscheck.event', size: 3 } }, agents: { cardinality: { field: 'agent.id' } }, last_seen: { max: { field: 'timestamp' } } } }
   });
 
   const response = await runSearch(body);
   const items = mapRows(response);
   const aggs = response.aggregations ?? {};
+  const total = getTotal(response);
+  const actionCount = (key: string) => (aggs.actions?.buckets ?? []).find((bucket: any) => bucket.key === key)?.doc_count ?? 0;
+  const topUsers = (aggs.users?.buckets ?? [])
+    .flatMap((user: any) => (user.agents?.buckets ?? []).map((agent: any) => ({ user: String(user.key), agentId: agent.ids?.buckets?.[0]?.key ?? 'N/A', agentName: String(agent.key), count: agent.doc_count ?? 0 })))
+    .sort((a: { count: number }, b: { count: number }) => b.count - a.count)
+    .slice(0, 8)
+    .map((row: Record<string, unknown>, index: number) => ({ rank: index + 1, ...row }));
 
   return {
     status: 'connected',
     message: 'FIM data loaded',
     updatedAt: new Date().toISOString(),
-    total: getTotal(response),
+    total,
     page,
     pageSize,
     items,
     summary: {
-      total: getTotal(response),
-      timeline: mapTimelineBuckets(aggs.timeline?.buckets ?? []),
+      total,
+      intervalLabel: histogram.interval.label,
+      timeline: (aggs.timeline?.buckets ?? []).map((bucket: any) => {
+        const row: Record<string, string | number> = { time: bucket.key_as_string ?? '', count: bucket.doc_count ?? 0, added: 0, modified: 0, deleted: 0 };
+        for (const action of bucket.actions?.buckets ?? []) row[String(action.key)] = action.doc_count ?? 0;
+        return row;
+      }),
       actions: (aggs.actions?.buckets ?? []).map((bucket: any) => ({ action: bucket.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
-      topAgents: (aggs.agents?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, agent: bucket.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
-      topRules: (aggs.rules?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, ruleId: bucket.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
-      topUsers: (aggs.users?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, user: bucket.key ?? 'N/A', agentId: bucket.agent_ids?.buckets?.[0]?.key ?? 'N/A', agentName: bucket.agent_names?.buckets?.[0]?.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
-      modified: (aggs.actions?.buckets ?? []).find((bucket: any) => bucket.key === 'modified')?.doc_count ?? 0,
-      added: (aggs.actions?.buckets ?? []).find((bucket: any) => bucket.key === 'added')?.doc_count ?? 0,
-      deleted: (aggs.actions?.buckets ?? []).find((bucket: any) => bucket.key === 'deleted')?.doc_count ?? 0
+      topAgents: (aggs.agents?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, agent: bucket.key ?? 'N/A', agentId: bucket.ids?.buckets?.[0]?.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
+      agentCount: aggs.agent_count?.value ?? 0,
+      otherAgents: aggs.agents?.sum_other_doc_count ?? 0,
+      topRules: (aggs.rules?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, ruleId: String(bucket.key ?? 'N/A'), description: bucket.description?.buckets?.[0]?.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
+      otherRules: aggs.rules?.sum_other_doc_count ?? 0,
+      topUsers,
+      topPaths: (aggs.paths?.buckets ?? []).map((bucket: any) => ({ path: String(bucket.key), count: bucket.doc_count ?? 0, agents: bucket.agents?.value ?? 0, lastSeen: bucket.last_seen?.value_as_string ?? null, actions: Object.fromEntries((bucket.actions?.buckets ?? []).map((action: any) => [action.key, action.doc_count ?? 0])) })),
+      modified: actionCount('modified'),
+      added: actionCount('added'),
+      deleted: actionCount('deleted')
     }
   };
 }
 
 export async function getMitreModuleData({ filters, page, pageSize }: ModuleQueryContext): Promise<ModulePageResult<AlertRow, any>> {
-  const mitreFilters = filters as AlertFilters & { tactic?: string; technique?: string; techniqueId?: string };
+  const mitreFilters = filters as AlertFilters & { tactic?: string; technique?: string; techniqueId?: string; excludeRules?: string[] };
   const extraFilters: Record<string, unknown>[] = [moduleClauseExists(['rule.mitre.id', 'rule.mitre.technique', 'rule.mitre.technique_id', 'rule.mitre.tactic'])];
 
   const tacticFilter = moduleTermsClause('rule.mitre.tactic', mitreFilters.tactic ?? '');
@@ -292,76 +315,131 @@ export async function getMitreModuleData({ filters, page, pageSize }: ModuleQuer
   if (techniqueFilter) extraFilters.push(techniqueFilter);
   if (techniqueIdFilter) extraFilters.push(techniqueIdFilter);
 
+  const histogram = histogramFor(filters, 'timestamp');
   const body = buildBody(filters, page, pageSize, extraFilters, {
-    timeline: { date_histogram: { field: '@timestamp', fixed_interval: '1h', min_doc_count: 0 } },
-    tactics: { terms: { field: 'rule.mitre.tactic', size: 20, missing: 'N/A' } },
+    timeline: { date_histogram: histogram.date_histogram },
+    tactics: { terms: { field: 'rule.mitre.tactic', size: 20 } },
     techniques: {
-      terms: { field: 'rule.mitre.id', size: 50, missing: 'N/A' },
-      aggs: { sample: { top_hits: { size: 1, _source: ['rule.mitre.id', 'rule.mitre.technique_id', 'rule.mitre.technique', 'rule.mitre.tactic', 'agent.*', 'data.product.name', 'rule.description'] } } }
+      terms: { field: 'rule.mitre.id', size: 15 },
+      aggs: { sample: { top_hits: { size: 1, _source: ['rule.mitre.id', 'rule.mitre.technique', 'rule.mitre.tactic'] } } }
     },
-    agents: { terms: { field: 'agent.name', size: 20, missing: 'N/A' }, aggs: { techniques: { terms: { field: 'rule.mitre.id', size: 10 } } } },
-    products: { terms: { field: 'data.product.name', size: 20, missing: 'N/A' } },
-    product_groups: { terms: { field: 'rule.groups', size: 20, missing: 'N/A' } }
+    technique_count: { cardinality: { field: 'rule.mitre.id' } },
+    affected_agents: { cardinality: { field: 'agent.id' } },
+    rule_count: { cardinality: { field: 'rule.id' } },
+    levels: { range: { field: 'rule.level', ranges: [{ key: 'critical', from: 12 }, { key: 'high', from: 8, to: 12 }, { key: 'medium', from: 4, to: 8 }, { key: 'low', to: 4 }] } },
+    // One row per detection rule, so a single chatty rule shows up once instead of filling the event list.
+    rules: {
+      terms: { field: 'rule.id', size: 15 },
+      aggs: {
+        sample: { top_hits: { size: 1, sort: [{ timestamp: { order: 'desc' } }], _source: ['rule.description', 'rule.level', 'rule.mitre.id', 'rule.mitre.technique', 'rule.mitre.tactic'] } },
+        agents: { cardinality: { field: 'agent.id' } },
+        top_agent: { terms: { field: 'agent.name', size: 1 } },
+        first_seen: { min: { field: 'timestamp' } },
+        last_seen: { max: { field: 'timestamp' } }
+      }
+    },
+    agents: { terms: { field: 'agent.name', size: 8 }, aggs: { techniques: { terms: { field: 'rule.mitre.id', size: 3 } } } }
   });
+
+  const excluded = (mitreFilters.excludeRules ?? []).filter(Boolean);
+  if (excluded.length) {
+    (body.query.bool as Record<string, unknown>).must_not = [{ terms: { 'rule.id': excluded } }];
+  }
 
   const response = await runSearch(body);
   const items = mapRows(response);
   const aggs = response.aggregations ?? {};
+  const total = getTotal(response);
 
   return {
     status: 'connected',
     message: 'MITRE data loaded',
     updatedAt: new Date().toISOString(),
-    total: getTotal(response),
+    total,
     page,
     pageSize,
     items,
     summary: {
-      total: getTotal(response),
+      total,
+      intervalLabel: histogram.interval.label,
       timeline: mapTimelineBuckets(aggs.timeline?.buckets ?? []),
       topTactics: (aggs.tactics?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, tactic: bucket.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
-      topTechniques: (aggs.techniques?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, ...classifyMitre((bucket.sample?.hits?.hits?.[0]?._source ?? {}) as Record<string, unknown>), techniqueId: bucket.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
+      topTechniques: (aggs.techniques?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, ...classifyMitre((bucket.sample?.hits?.hits?.[0]?._source ?? {}) as Record<string, unknown>, String(bucket.key)), techniqueId: bucket.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
+      topRules: (aggs.rules?.buckets ?? []).map((bucket: any) => {
+        const source = (bucket.sample?.hits?.hits?.[0]?._source ?? {}) as Record<string, any>;
+        const mitre = source.rule?.mitre ?? {};
+        return {
+          ruleId: String(bucket.key),
+          description: getString(source.rule?.description) || 'N/A',
+          level: Number(source.rule?.level ?? 0),
+          techniqueIds: splitValues(mitre.id),
+          tactics: splitValues(mitre.tactic),
+          count: bucket.doc_count ?? 0,
+          agents: bucket.agents?.value ?? 0,
+          topAgent: bucket.top_agent?.buckets?.[0]?.key ?? 'N/A',
+          firstSeen: bucket.first_seen?.value_as_string ?? null,
+          lastSeen: bucket.last_seen?.value_as_string ?? null
+        };
+      }),
       topAgents: (aggs.agents?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, agent: bucket.key ?? 'N/A', count: bucket.doc_count ?? 0, techniques: (bucket.techniques?.buckets ?? []).map((tech: any) => ({ techniqueId: tech.key, count: tech.doc_count ?? 0 })) })),
-      topProducts: ((aggs.products?.buckets?.length ? aggs.products.buckets : aggs.product_groups?.buckets ?? [])).map((bucket: any, index: number) => ({ rank: index + 1, product: bucket.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
-      techniqueCount: (aggs.techniques?.buckets ?? []).length,
-      tacticCount: (aggs.tactics?.buckets ?? []).length
+      severity: Object.fromEntries((aggs.levels?.buckets ?? []).map((bucket: any) => [bucket.key, bucket.doc_count ?? 0])),
+      techniqueCount: aggs.technique_count?.value ?? 0,
+      tacticCount: (aggs.tactics?.buckets ?? []).length,
+      affectedAgents: aggs.affected_agents?.value ?? 0,
+      ruleCount: aggs.rule_count?.value ?? 0
     }
   };
 }
 
+// `wazuh-states-vulnerabilities-*` is an inventory of what is open right now, not an event stream:
+// every rescan rewrites `detected_at`, so a time-range filter on it hides almost everything. The
+// dashboard therefore always queries the full current state; the picker's window is ignored here.
 export async function getVulnerabilityModuleData({ filters, page, pageSize }: ModuleQueryContext): Promise<ModulePageResult<AlertRow, any>> {
-  const vulnerabilityFilters = filters as AlertFilters & { cve?: string; package?: string; os?: string; status?: string };
-  const filter: Record<string, unknown>[] = [rangeClause('vulnerability.detected_at', filters)];
+  const vulnerabilityFilters = filters as AlertFilters & { cve?: string; package?: string; os?: string };
+  const filter: Record<string, unknown>[] = [];
   const append = (clause: Record<string, unknown> | undefined) => { if (clause) filter.push(clause); };
-  append(moduleTextClause(['vulnerability.id', 'vulnerability.cve'], vulnerabilityFilters.cve ?? ''));
-  append(moduleTextClause(['vulnerability.package.name', 'package.name'], vulnerabilityFilters.package ?? ''));
-  append(moduleTextClause(['host.os.name', 'agent.os.name', 'host.os.full'], vulnerabilityFilters.os ?? ''));
+  append(moduleTextClause(['vulnerability.id'], vulnerabilityFilters.cve ?? ''));
+  append(moduleTextClause(['package.name'], vulnerabilityFilters.package ?? ''));
+  append(moduleTextClause(['host.os.name', 'host.os.full'], vulnerabilityFilters.os ?? ''));
   append(moduleTextClause(['agent.name', 'agent.id'], filters.agent ?? ''));
-  append(moduleTextClause(['host.name', 'host.hostname', 'host.os.name'], filters.hostname ?? ''));
-  append(moduleTextClause(['agent.type', 'package.type'], filters.product ?? ''));
+  append(moduleTextClause(['host.name', 'host.hostname'], filters.hostname ?? ''));
   const severityTerm = filters.severity && filters.severity !== 'all' ? `${filters.severity[0].toUpperCase()}${filters.severity.slice(1)}` : '';
   append(moduleTermsClause('vulnerability.severity', severityTerm));
+
+  const severityAggs = {
+    critical: { filter: { term: { 'vulnerability.severity': 'Critical' } } },
+    high: { filter: { term: { 'vulnerability.severity': 'High' } } },
+    medium: { filter: { term: { 'vulnerability.severity': 'Medium' } } },
+    low: { filter: { term: { 'vulnerability.severity': 'Low' } } }
+  };
 
   const response = await requestIndexer<SearchResponse>('/wazuh-states-vulnerabilities-*/_search', {
     track_total_hits: true,
     from: (page - 1) * pageSize,
     size: pageSize,
-    sort: [{ 'vulnerability.detected_at': { order: 'desc', unmapped_type: 'date' } }],
+    sort: [{ 'vulnerability.score.base': { order: 'desc', unmapped_type: 'float' } }, { 'vulnerability.detected_at': { order: 'desc', unmapped_type: 'date' } }],
     query: { bool: { filter } },
     _source: true,
     aggs: {
-      timeline: { date_histogram: { field: 'vulnerability.detected_at', fixed_interval: '1h', min_doc_count: 0 } },
       severities: { terms: { field: 'vulnerability.severity', size: 10, missing: 'unknown' } },
-      cves: { terms: { field: 'vulnerability.id', size: 10, missing: 'N/A' }, aggs: { score: { max: { field: 'vulnerability.score.base' } }, agents: { cardinality: { field: 'agent.id' } }, severity: { terms: { field: 'vulnerability.severity', size: 1 } } } },
-      operating_systems: { terms: { field: 'host.os.name', size: 10, missing: 'unknown' }, aggs: { agents: { cardinality: { field: 'agent.id' } } } },
-      agents: { terms: { field: 'agent.name', size: 10, missing: 'N/A' }, aggs: { critical: { filter: { term: { 'vulnerability.severity': 'Critical' } } }, high: { filter: { term: { 'vulnerability.severity': 'High' } } }, os: { terms: { field: 'host.os.name', size: 1 } } } },
-      packages: { terms: { field: 'package.name', size: 10, missing: 'N/A' }, aggs: { versions: { terms: { field: 'package.version', size: 1 } } } }
+      affected_agents: { cardinality: { field: 'agent.id' } },
+      unique_cves: { cardinality: { field: 'vulnerability.id' } },
+      last_scan: { max: { field: 'vulnerability.detected_at' } },
+      cves: {
+        terms: { field: 'vulnerability.id', size: 10, order: [{ agents: 'desc' }, { score: 'desc' }] },
+        aggs: { score: { max: { field: 'vulnerability.score.base' } }, agents: { cardinality: { field: 'agent.id' } }, severity: { terms: { field: 'vulnerability.severity', size: 1 } }, package: { terms: { field: 'package.name', size: 1 } } }
+      },
+      operating_systems: { terms: { field: 'host.os.name', size: 8, missing: 'unknown' }, aggs: { agents: { cardinality: { field: 'agent.id' } } } },
+      agents: { terms: { field: 'agent.name', size: 10, order: [{ critical: 'desc' }, { _count: 'desc' }] }, aggs: { ...severityAggs, os: { terms: { field: 'host.os.name', size: 1 } } } },
+      packages: { terms: { field: 'package.name', size: 10 }, aggs: { agents: { cardinality: { field: 'agent.id' } }, critical: severityAggs.critical } }
     }
   });
 
   const total = getTotal(response);
   const aggs = response.aggregations ?? {};
   const severityCounts = (aggs.severities?.buckets ?? []).reduce((out: Record<string, number>, bucket: any) => { out[String(bucket.key).toLowerCase()] = bucket.doc_count ?? 0; return out; }, {});
+  const knownSeverities = ['critical', 'high', 'medium', 'low'];
+  const otherSeverity = Object.entries(severityCounts).filter(([key]) => !knownSeverities.includes(key)).reduce((sum, [, value]) => sum + (value as number), 0);
   const items = (response.hits?.hits ?? []).map((hit) => {
     const source = hit._source ?? {};
     const vulnerability = (source.vulnerability as Record<string, any> | undefined) ?? {};
@@ -372,14 +450,17 @@ export async function getVulnerabilityModuleData({ filters, page, pageSize }: Mo
   });
 
   return {
-    status: 'connected', message: total ? 'Vulnerability state data loaded' : 'The connected Wazuh environment returned no vulnerability records for the selected time range.', updatedAt: new Date().toISOString(), total, page, pageSize, items,
+    status: 'connected', message: total ? 'Vulnerability state data loaded' : 'The connected Wazuh environment returned no vulnerability records.', updatedAt: new Date().toISOString(), total, page, pageSize, items,
     summary: {
-      total, available: total > 0, timeline: mapTimelineBuckets(aggs.timeline?.buckets ?? []),
-      severityDistribution: ['critical', 'high', 'medium', 'low', 'pending'].map((label) => ({ label, value: label === 'pending' ? (severityCounts.pending ?? 0) + (severityCounts.unknown ?? 0) : severityCounts[label] ?? 0 })),
-      topCves: (aggs.cves?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, cve: bucket.key ?? 'N/A', severity: bucket.severity?.buckets?.[0]?.key ?? 'N/A', cvss: bucket.score?.value ?? null, affectedAgents: bucket.agents?.value ?? 0, count: bucket.doc_count ?? 0 })),
+      total, available: total > 0,
+      affectedAgents: aggs.affected_agents?.value ?? 0,
+      uniqueCves: aggs.unique_cves?.value ?? 0,
+      lastScan: aggs.last_scan?.value_as_string ?? null,
+      severityDistribution: [...knownSeverities.map((label) => ({ label, value: severityCounts[label] ?? 0 })), { label: 'unscored', value: otherSeverity }],
+      topCves: (aggs.cves?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, cve: bucket.key ?? 'N/A', severity: bucket.severity?.buckets?.[0]?.key ?? 'N/A', cvss: bucket.score?.value ?? null, affectedAgents: bucket.agents?.value ?? 0, package: bucket.package?.buckets?.[0]?.key ?? 'N/A', count: bucket.doc_count ?? 0 })),
       topOperatingSystems: (aggs.operating_systems?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, os: bucket.key ?? 'N/A', agents: bucket.agents?.value ?? 0, count: bucket.doc_count ?? 0 })),
-      topAgents: (aggs.agents?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, agent: bucket.key ?? 'N/A', os: bucket.os?.buckets?.[0]?.key ?? 'N/A', critical: bucket.critical?.doc_count ?? 0, high: bucket.high?.doc_count ?? 0, count: bucket.doc_count ?? 0 })),
-      topPackages: (aggs.packages?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, package: bucket.key ?? 'N/A', version: bucket.versions?.buckets?.[0]?.key ?? 'N/A', count: bucket.doc_count ?? 0 }))
+      topAgents: (aggs.agents?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, agent: bucket.key ?? 'N/A', os: bucket.os?.buckets?.[0]?.key ?? 'N/A', critical: bucket.critical?.doc_count ?? 0, high: bucket.high?.doc_count ?? 0, medium: bucket.medium?.doc_count ?? 0, low: bucket.low?.doc_count ?? 0, count: bucket.doc_count ?? 0 })),
+      topPackages: (aggs.packages?.buckets ?? []).map((bucket: any, index: number) => ({ rank: index + 1, package: bucket.key ?? 'N/A', agents: bucket.agents?.value ?? 0, critical: bucket.critical?.doc_count ?? 0, count: bucket.doc_count ?? 0 }))
     }
   };
 }

@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
       page: filters.page,
       pageSize: filters.pageSize,
       items: [],
-      summary: { total: 0, available: false, timeline: [], severityDistribution: [], topCves: [], topAgents: [] }
+      summary: { total: 0, available: false, affectedAgents: 0, uniqueCves: 0, lastScan: null, severityDistribution: [], topCves: [], topOperatingSystems: [], topAgents: [], topPackages: [] }
     });
   }
 }

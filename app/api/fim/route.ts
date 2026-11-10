@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
       page: filters.page,
       pageSize: filters.pageSize,
       items: [],
-      summary: { total: 0, timeline: [], actions: [], topAgents: [], topRules: [], topUsers: [], modified: 0, added: 0, deleted: 0 }
+      summary: { total: 0, timeline: [], actions: [], topAgents: [], agentCount: 0, otherAgents: 0, topRules: [], otherRules: 0, topUsers: [], topPaths: [], modified: 0, added: 0, deleted: 0 }
     });
   }
 }
