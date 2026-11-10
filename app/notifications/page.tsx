@@ -1,11 +1,5 @@
-import { ModulePlaceholder } from '@/components/soc/module-placeholder';
+import { NotificationsPage } from '@/components/notifications/notifications-page';
 
-export default function NotificationsPage() {
-  return (
-    <ModulePlaceholder
-      title="Notifications"
-      description="Alerting, delivery, and notification workflow landing page."
-      primaryLink={{ href: '/settings', label: 'Open settings' }}
-    />
-  );
+export default function NotificationsRoute() {
+  return <NotificationsPage />;
 }

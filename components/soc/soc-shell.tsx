@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronDown, ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
+import { Bell, ChevronDown, ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
 import { PAYNEXT_BRAND } from '@/lib/paynext-brand';
 import { SOC_NAV_GROUPS, SOC_FLAT_NAV } from './navigation';
 
@@ -165,6 +165,7 @@ export function SocShell({ children }: { children: React.ReactNode }) {
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
             Wazuh cluster connected
           </span>
+          <NotificationBell className={iconButton} active={pathname === '/notifications'} />
           {renderThemeToggle()}
         </div>
       </header>
@@ -183,5 +184,37 @@ export function SocShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
     </div>
+  );
+}
+
+// Unacknowledged critical notifications (last 24h). Polls slowly; the server shares one count across tabs.
+function NotificationBell({ className, active }: { className: string; active: boolean }) {
+  const [unread, setUnread] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      if (document.visibilityState === 'hidden') return;
+      fetch('/api/notifications/count', { cache: 'no-store' })
+        .then((response) => response.json())
+        .then((payload: { unread: number | null }) => { if (!cancelled) setUnread(payload.unread); })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 60_000);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [active]);
+
+  const label = unread ? `${unread} notification${unread === 1 ? '' : 's'} need attention` : 'Notifications';
+  return (
+    <Link href="/notifications" className={`${className} relative ${active ? 'border-brand-500/40 text-brand-200' : ''}`} title={label} aria-label={label}>
+      <Bell className="h-5 w-5" />
+      {unread ? <span className="absolute -right-1.5 -top-1.5 min-w-[1.25rem] rounded-full bg-red-600 px-1 text-center text-[11px] font-semibold leading-5 text-white">{unread > 99 ? '99+' : unread}</span> : null}
+    </Link>
   );
 }

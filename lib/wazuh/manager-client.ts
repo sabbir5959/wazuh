@@ -398,3 +398,41 @@ export async function getAgentDeployConfig(): Promise<AgentDeployConfig> {
     groups: groupNames.length ? groupNames : ['default']
   };
 }
+
+export type AlertDelivery = {
+  email: { enabled: boolean; recipients: number; placeholderRecipient: boolean; alertLevel: number | null } | null;
+  integrations: Array<{ name: string; level: number | null; groups: string | null }>;
+};
+
+let deliveryCache: { value: AlertDelivery; expires: number } | null = null;
+
+// How Wazuh itself delivers alerts outside the dashboard (email + integrations). Read-only; cached
+// for ten minutes because it only changes when someone edits ossec.conf.
+export async function getAlertDelivery(): Promise<AlertDelivery | null> {
+  if (!isConfigured()) return null;
+  if (deliveryCache && deliveryCache.expires > Date.now()) return deliveryCache.value;
+  type Section<T> = { data?: { affected_items?: T[] } };
+  const [global, alerts, integration] = await Promise.all([
+    requestManager<Section<{ global?: Record<string, unknown> }>>('/manager/configuration?section=global'),
+    requestManager<Section<{ alerts?: Record<string, unknown> }>>('/manager/configuration?section=alerts'),
+    requestManager<Section<{ integration?: Array<Record<string, unknown>> }>>('/manager/configuration?section=integration')
+  ]);
+  const g = global.data.data?.affected_items?.[0]?.global ?? {};
+  const recipients = (Array.isArray(g.email_to) ? g.email_to : typeof g.email_to === 'string' ? [g.email_to] : []).map(String);
+  const level = Number(alerts.data.data?.affected_items?.[0]?.alerts?.email_alert_level);
+  const value: AlertDelivery = {
+    email: global.status === 200 ? {
+      enabled: g.email_notification === 'yes',
+      recipients: recipients.length,
+      placeholderRecipient: recipients.some((address) => address.endsWith('@example.wazuh.com')),
+      alertLevel: Number.isFinite(level) ? level : null
+    } : null,
+    integrations: (integration.data.data?.affected_items?.[0]?.integration ?? []).map((item) => ({
+      name: String(item.name ?? 'unknown'),
+      level: item.level != null && Number.isFinite(Number(item.level)) ? Number(item.level) : null,
+      groups: typeof item.group === 'string' ? item.group : null
+    }))
+  };
+  deliveryCache = { value, expires: Date.now() + 10 * 60 * 1000 };
+  return value;
+}
