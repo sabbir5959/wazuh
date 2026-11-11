@@ -158,6 +158,47 @@ Private IP addresses are never sent to external feeds. Looked-up domains and has
 
 The dashboard has no login, so names in the activity log are whatever the analyst typed in "Acting as". Treat them as unverified until authentication is added.
 
+## Reports and email
+
+Reports → **Report Archive** keeps the automatic daily report (saved just after midnight in the platform timezone), reports saved from the Reports page, and escalations built on **Escalate to Senior**. Each one downloads as PDF, HTML, CSV or JSON, and can be emailed or posted to Discord. Saved reports live in `INCIDENTS_DATA_DIR/reports/`.
+
+Email goes out over SMTP from the team mailbox (the same account used in webmail) with the PDF attached. Add the mailbox's SMTP settings to `.env.local` and restart the app:
+
+```dotenv
+SMTP_HOST=mail.example.com      # the mail server's SMTP host
+SMTP_PORT=587                   # 587 (STARTTLS) or 465 (SMTP_SECURE=true)
+SMTP_USER=soc@paynext.com.bd
+SMTP_PASS=mailbox-password
+# Optional
+SMTP_FROM=soc@paynext.com.bd    # address only; defaults to SMTP_USER
+SMTP_SECURE=true                # for port 465
+SMTP_TLS_SERVER_NAME=           # certificate name, if it differs from SMTP_HOST
+SMTP_TLS_INSECURE=false         # true only for a self-signed mail server certificate
+# Save a copy of each sent email in the mailbox's Sent folder (IMAP, same login)
+IMAP_HOST=mail.example.com
+IMAP_PORT=993
+IMAP_SENT_FOLDER=Sent
+# Name suggestions in To/CC from Zimbra (directory + contacts, same login); defaults to https://IMAP_HOST
+ZIMBRA_URL=https://mail.example.com
+```
+
+Default recipients, the daily-report email and the webmail link are set on the Report Archive page. Without SMTP, "Email to senior" helps send the report from webmail instead (download the PDF, open webmail, paste the message).
+
+## Users, roles and sign-in
+
+Every page and API needs a signed-in account (`middleware.ts` checks each request).
+
+- **First start:** if there are no accounts, an `admin` account is created and its one-time password is printed once to the server log (`docker logs wazuh-app-1`). Sign in and choose a new password.
+- **Adding people:** *Administration → Users & Roles*. The admin picks a name, username and role; the dashboard generates a one-time password, shown once. The user must choose their own password at first sign-in. Nobody can read a password afterwards; an admin can only **reset** it (new one-time password, user is signed out).
+- **Roles:** built-in SOC roles (Administrator, SOC Manager, Analyst L1–L3, Threat Hunter, Read-only Trainee) plus custom roles. Each module is set to *No access*, *View* or *View & change*. The Administrator role always has full access and cannot be edited.
+- **Storage:** `INCIDENTS_DATA_DIR/auth.json` (scrypt password hashes, owner-only file) and `auth-secret` (cookie signing key, created automatically). Sessions last 12 hours; a password change, reset or disable signs that user out everywhere.
+- **Brute force:** 5 wrong passwords for one username from one address lock it for 5 minutes.
+
+| Variable | Purpose |
+| --- | --- |
+| `AUTH_SECRET` | Optional cookie signing key (32+ characters). Without it a random key is kept in the data directory. |
+| `AUTH_RESET_ADMIN=true` | Locked out? Restart with this set: `admin` gets a new one-time password in the log. Remove it again afterwards. |
+
 ## Project structure
 
 ```text

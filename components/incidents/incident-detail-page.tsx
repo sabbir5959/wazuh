@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Loader2, MessageSquarePlus, Pencil, RefreshCw } from 'lucide-react';
 import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import { PageFrame } from '@/components/soc/page-frame';
+import { useMe } from '@/components/auth/session-context';
 import { useApi } from '@/components/soc/use-api';
 import { formatAbsolute } from '@/lib/discover/date-math';
-import { CURRENT_USER, INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentStatus } from '@/lib/wazuh/incident-types';
+import { INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentStatus } from '@/lib/wazuh/incident-types';
 import type { Investigation, InvestigationEvent } from '@/lib/wazuh/investigation';
 import type { Entity } from '@/lib/wazuh/investigation-entities';
 import { timeAgo } from '@/lib/wazuh/priority';
@@ -250,6 +251,7 @@ function Controls({ incident, busy, onSave }: { incident: Incident; busy: boolea
   const [closing, setClosing] = useState<IncidentStatus | null>(null);
   const [closeNote, setCloseNote] = useState('');
   const [assignee, setAssignee] = useState(incident.assignee ?? '');
+  const me = useMe().me?.user.username;
 
   // Keep the field in step when another analyst reassigns the incident.
   useEffect(() => setAssignee(incident.assignee ?? ''), [incident.assignee]);
@@ -316,8 +318,8 @@ function Controls({ incident, busy, onSave }: { incident: Incident; busy: boolea
           placeholder="Unassigned"
           className={`${FIELD} mt-1`}
         />
-        {incident.assignee !== CURRENT_USER ? (
-          <button type="button" disabled={busy} onClick={() => void onSave({ assignee: CURRENT_USER })} className="mt-1 text-sm text-brand-300 hover:text-brand-200 disabled:opacity-50">Assign to me</button>
+        {me && incident.assignee !== me ? (
+          <button type="button" disabled={busy} onClick={() => void onSave({ assignee: me })} className="mt-1 text-sm text-brand-300 hover:text-brand-200 disabled:opacity-50">Assign to me</button>
         ) : null}
       </div>
 

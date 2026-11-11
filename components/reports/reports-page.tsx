@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CalendarClock, CheckCircle2, Info, Loader2, Printer, Save, Send, XCircle } from 'lucide-react';
+import { Archive, AlertTriangle, CalendarClock, CheckCircle2, Info, Loader2, Printer, Save, Send, Siren, XCircle } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { PageFrame } from '@/components/soc/page-frame';
 import { EmptyState } from '@/components/soc/empty-state';
@@ -10,7 +11,8 @@ import { TimeControls, formatTimeTick, usePageTime } from '@/components/soc/live
 import { useApi } from '@/components/soc/use-api';
 import { LevelBadge } from '@/components/analysis/analysis-ui';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
-import { CURRENT_USER, STATUS_LABELS, type IncidentStatus } from '@/lib/wazuh/incident-types';
+import { useMe } from '@/components/auth/session-context';
+import { STATUS_LABELS, type IncidentStatus } from '@/lib/wazuh/incident-types';
 import type { ReportRun, ReportSchedule } from '@/lib/wazuh/platform-settings';
 import type { Report, ReportSection } from '@/lib/wazuh/report';
 
@@ -47,7 +49,7 @@ const TONE = {
   info: { icon: Info, className: 'text-sky-400' }
 } as const;
 
-function useTimezoneFormat(timezone: string) {
+export function useTimezoneFormat(timezone: string) {
   return useMemo(() => {
     const options = (extra: Intl.DateTimeFormatOptions) => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: timezone, ...extra }); } catch { return new Intl.DateTimeFormat('en-GB', extra); } };
     const dateTime = options({ day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -121,21 +123,25 @@ function SeverityLegend() {
   );
 }
 
-function ReportBody({ report, show, org }: { report: Report; show: Set<ReportSection>; org: Payload['org'] }) {
+export const ALL_SECTIONS = new Set<ReportSection>(SECTIONS.map((item) => item.key));
+
+export function ReportBody({ report, show, org, title = 'Security Operations Report', preparedBy }: { report: Report; show: Set<ReportSection>; org: Payload['org']; title?: string; preparedBy?: string }) {
   const when = useTimezoneFormat(org.timezone);
+  const signedIn = useMe().me?.user.username;
+  preparedBy ??= signedIn ?? '—';
   const alerts = report.alerts.ok ? report.alerts.data : null;
   const spanMs = Date.parse(report.window.end) - Date.parse(report.window.start);
 
   return (
     <div className="space-y-5">
       <header className="rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel print:border-0 print:p-0 print:shadow-none">
-        <div className="text-sm font-medium text-brand-300">{org.orgName} · Security Operations Center</div>
-        <h2 className="mt-1 text-2xl font-semibold text-white">Security Operations Report</h2>
+        <div className="text-sm font-medium text-brand-300">Security Operations Center</div>
+        <h2 className="mt-1 text-2xl font-semibold text-white">{title}</h2>
         <div className="mt-2 grid gap-x-8 gap-y-1 text-sm text-slate-400 sm:grid-cols-2">
           <div>Period: <span className="text-slate-200">{when(report.window.start)} → {when(report.window.end)}</span></div>
           <div>Timezone: <span className="text-slate-200">{org.timezone}</span></div>
           <div>Generated: <span className="text-slate-200">{when(report.generatedAt)}</span></div>
-          <div>Prepared by: <span className="text-slate-200">{CURRENT_USER}</span> · source: Wazuh</div>
+          <div>Prepared by: <span className="text-slate-200">{preparedBy}</span> · source: Wazuh</div>
         </div>
       </header>
 
@@ -488,7 +494,7 @@ function ScheduleCard({ period }: { period: { start: string; end: string } | nul
 }
 
 // Print with the light theme (dark backgrounds waste ink and often print blank), then restore.
-function printReport() {
+export function printReport() {
   const root = document.documentElement;
   const previous = root.dataset.theme;
   root.dataset.theme = 'light';
@@ -528,13 +534,32 @@ export function ReportsPage() {
   const report = data?.report ?? null;
   const org = data?.org ?? { orgName: 'PayNext', timezone: 'Asia/Dhaka' };
   const period = report ? { start: report.window.start, end: report.window.end } : null;
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Freezes the period on screen as a saved report, then opens it (download / forward from there).
+  const saveToArchive = async () => {
+    if (!period) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const response = await fetch('/api/reports/archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'snapshot', ...period }) });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.message || `Request failed (${response.status})`);
+      router.push(`/reports/archive/${payload.item.id}`);
+    } catch (reason) {
+      setSaveError(reason instanceof Error ? reason.message : 'Could not save the report');
+      setSaving(false);
+    }
+  };
 
   return (
     <PageFrame
       eyebrow="Reporting"
       title="Reports"
       hideHeaderInPrint
-      description="A SOC report for any period: alert trend, top rules and agents, incidents, vulnerabilities and noise. Print it or save it as PDF, or have a summary posted to Discord on a schedule."
+      description="A SOC report for any period: alert trend, top rules and agents, incidents, vulnerabilities and noise. Save it to the archive to download (HTML / CSV) and forward, escalate critical activity to a senior, or have a summary posted to Discord on a schedule."
       actions={
         <div className="flex flex-col items-start gap-2 print:hidden xl:items-end">
           <TimeControls time={time} refreshing={loading} />
@@ -545,7 +570,14 @@ export function ReportsPage() {
             <button type="button" onClick={printReport} disabled={!report} className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1 text-xs font-medium text-white hover:bg-brand-600 disabled:opacity-50">
               <Printer className="h-3.5 w-3.5" />Print / Save as PDF
             </button>
+            <button type="button" onClick={() => void saveToArchive()} disabled={!report || saving} title="Save this period as a report you can download and forward" className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-slate-200 hover:bg-white/[0.08] disabled:opacity-50">
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}Save &amp; export
+            </button>
+            <Link href={time.timeQuery ? `/reports/escalations?${new URLSearchParams({ from: time.range.from, to: time.range.to })}` : '/reports/escalations'} className="inline-flex items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs text-red-200 hover:bg-red-500/20">
+              <Siren className="h-3.5 w-3.5" />Escalate critical
+            </Link>
           </div>
+          {saveError ? <div className="text-xs text-red-300">{saveError}</div> : null}
         </div>
       }
     >

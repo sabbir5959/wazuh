@@ -3,9 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronDown, ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
+import { ChevronDown, ChevronRight, Eye, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
 import { PAYNEXT_BRAND } from '@/lib/paynext-brand';
+import { can, MODULES, pageModule } from '@/lib/auth/modules';
+import { MeProvider, useMe } from '@/components/auth/session-context';
+import { UserMenu } from '@/components/auth/user-menu';
 import { SOC_NAV_GROUPS, SOC_FLAT_NAV } from './navigation';
+
+// Pages shown on their own, without the header and sidebar.
+const BARE_PAGES = ['/login', '/account/password'];
 
 function isActivePath(pathname: string, href: string, exact?: boolean) {
   if (exact) {
@@ -21,6 +27,16 @@ function isActivePath(pathname: string, href: string, exact?: boolean) {
 
 export function SocShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const bare = BARE_PAGES.includes(pathname);
+  return (
+    <MeProvider enabled={pathname !== '/login'}>
+      {bare ? children : <Shell pathname={pathname}>{children}</Shell>}
+    </MeProvider>
+  );
+}
+
+function Shell({ pathname, children }: { pathname: string; children: React.ReactNode }) {
+  const { me } = useMe();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -91,9 +107,22 @@ export function SocShell({ children }: { children: React.ReactNode }) {
     </button>
   );
 
+  // Only pages the role can open; nothing until the role is known, so hidden pages never flash.
+  const navGroups = useMemo(
+    () => SOC_NAV_GROUPS.map((group) => ({ ...group, items: me ? group.items.filter((item) => {
+      const module = pageModule(item.href);
+      return !module || can(me.permissions, module, 'view');
+    }) : [] })).filter((group) => group.items.length),
+    [me]
+  );
+
+  const currentModule = pageModule(pathname);
+  const moduleInfo = MODULES.find((item) => item.key === currentModule);
+  const viewOnly = Boolean(me && moduleInfo?.editable && !can(me.permissions, moduleInfo.key, 'edit'));
+
   const sidebar = (
     <nav className="space-y-4 px-3 py-4" aria-label="Main navigation">
-      {SOC_NAV_GROUPS.map((group) => {
+      {navGroups.map((group) => {
         const collapsed = collapsedGroups[group.label];
 
         return (
@@ -166,6 +195,7 @@ export function SocShell({ children }: { children: React.ReactNode }) {
             Wazuh cluster connected
           </span>
           {renderThemeToggle()}
+          <UserMenu />
         </div>
       </header>
 
@@ -179,7 +209,14 @@ export function SocShell({ children }: { children: React.ReactNode }) {
         ) : null}
 
         <main className="min-w-0 flex-1 px-4 py-5 lg:px-6 print:p-0">
-          <div className="mx-auto w-full max-w-[1800px]">{children}</div>
+          <div className="mx-auto w-full max-w-[1800px]">
+            {viewOnly ? (
+              <div className="mb-4 flex items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-sm text-sky-200 print:hidden">
+                <Eye className="h-4 w-4 shrink-0" />View only — your role ({me?.role?.name ?? 'none'}) can look at {moduleInfo?.label} but cannot change anything here.
+              </div>
+            ) : null}
+            {children}
+          </div>
         </main>
       </div>
     </div>

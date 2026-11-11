@@ -110,7 +110,7 @@ function embedFor(dashboardUrl: string, group: AlertGroup, suppressed: number) {
     color: color(group.level),
     fields,
     timestamp: group.lastSeen ?? new Date().toISOString(),
-    footer: { text: 'Wazuh · PayNext SOC' }
+    footer: { text: 'Wazuh · SOC Dashboard' }
   };
 }
 
@@ -137,7 +137,7 @@ export async function postDiscord(webhookUrl: string, payload: Record<string, un
   }
 }
 
-function mentionPayload(mention: string) {
+export function mentionPayload(mention: string) {
   if (!mention) return {};
   if (mention === '@here' || mention === '@everyone') return { content: mention, allowed_mentions: { parse: ['everyone'] } };
   const role = mention.match(/^<@&(\d+)>$/)?.[1];
@@ -148,7 +148,7 @@ export async function sendTestMessage(webhookUrl: string, settings: Notification
   const result = await postDiscord(webhookUrl, {
     ...mentionPayload(settings.discord.mention),
     embeds: [{
-      title: '✅ Test from the PayNext SOC dashboard',
+      title: '✅ Test from the SOC dashboard',
       description: `Discord delivery works. Alerts of level ${settings.minLevel}+ will be posted here, grouped by rule and agent, at most once every ${settings.cooldownMinutes} minutes per group.`,
       color: 0x22c55e,
       timestamp: new Date().toISOString()

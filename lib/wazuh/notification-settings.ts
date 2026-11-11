@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { CURRENT_USER } from './incident-types';
+import { currentActor } from '../auth/actor';
 
 // Settings and delivery state for pushing critical Wazuh alerts to Discord. Stored as JSON next to
 // the incidents (INCIDENTS_DATA_DIR, a volume in compose) so it survives rebuilds. The webhook URL is
@@ -11,7 +11,6 @@ export const LEVEL_OPTIONS = [10, 12, 14, 15] as const;
 export const COOLDOWN_OPTIONS = [15, 30, 60, 120, 240] as const;
 const MAX_LOG = 50;
 const MAX_MUTED = 100;
-const DEFAULT_ACTOR = CURRENT_USER;
 
 export class NotificationSettingsError extends Error {}
 
@@ -123,8 +122,7 @@ export function publicSettings(settings: NotificationSettings) {
 export async function saveSettings(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new NotificationSettingsError('Body must be a JSON object');
   const input = body as Record<string, any>;
-  // There are no user accounts yet, so every change is recorded as the admin account.
-  const actor = DEFAULT_ACTOR;
+  const actor = await currentActor();
 
   const minLevel = Number(input.minLevel);
   if (!LEVEL_OPTIONS.includes(minLevel as (typeof LEVEL_OPTIONS)[number])) throw new NotificationSettingsError('Invalid minimum level');

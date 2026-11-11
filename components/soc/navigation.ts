@@ -17,8 +17,11 @@ import {
   Users,
   Shield,
   Settings,
+  Siren,
+  FolderArchive,
   Swords,
-  Target
+  Target,
+  UserCog
 } from 'lucide-react';
 
 export type SocNavItem = {
@@ -90,8 +93,16 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
   {
     label: 'Reporting',
     items: [
-      { label: 'Reports', href: '/reports', description: 'SOC reports & PDF', icon: Archive },
+      { label: 'Reports', href: '/reports', description: 'SOC reports & PDF', icon: Archive, exact: true },
+      { label: 'Report Archive', href: '/reports/archive', description: 'Daily reports & downloads', icon: FolderArchive },
+      { label: 'Escalate to Senior', href: '/reports/escalations', description: 'Critical activity report', icon: Siren },
       { label: 'Settings', href: '/settings', description: 'Platform & health', icon: Settings }
+    ]
+  },
+  {
+    label: 'Administration',
+    items: [
+      { label: 'Users & Roles', href: '/users', description: 'Accounts, roles and access', icon: UserCog }
     ]
   }
 ];

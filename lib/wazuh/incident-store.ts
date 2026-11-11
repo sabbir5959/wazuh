@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseEntity, type Entity } from './investigation-entities';
-import { CURRENT_USER, INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentEvidence, type IncidentStatus } from './incident-types';
+import { currentActor } from '../auth/actor';
+import { INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentEvidence, type IncidentStatus } from './incident-types';
 import { SEVERITY_LABELS } from './severity';
 import type { SeverityLabel } from './types';
 
@@ -13,7 +14,6 @@ const MAX_TITLE = 200;
 const MAX_TEXT = 4000;
 const MAX_NAME = 80;
 const MAX_ENTITIES = 20;
-const DEFAULT_ACTOR = CURRENT_USER;
 
 type StoreFile = { nextNumber: number; incidents: Incident[] };
 
@@ -89,10 +89,7 @@ function cleanAssignee(value: unknown) {
   return cleanText(value, 'Assignee', MAX_NAME) || null;
 }
 
-// Any actor sent by the browser is ignored until user accounts exist.
-function cleanActor(_value: unknown) {
-  return DEFAULT_ACTOR;
-}
+// The actor is the signed-in user (from the session); anything the browser sends is ignored.
 
 function cleanEntities(value: unknown): Entity[] {
   if (value === undefined || value === null) return [];
@@ -155,7 +152,7 @@ export async function createIncident(body: unknown): Promise<Incident> {
   const assignee = cleanAssignee(input.assignee);
   const entities = cleanEntities(input.entities);
   const evidence = cleanEvidence(input.evidence);
-  const actor = cleanActor(input.actor);
+  const actor = await currentActor();
 
   return withStore((store) => {
     const now = new Date().toISOString();
@@ -182,7 +179,7 @@ export async function createIncident(body: unknown): Promise<Incident> {
 
 export async function updateIncident(id: string, body: unknown): Promise<Incident> {
   const input = asRecord(body);
-  const actor = cleanActor(input.actor);
+  const actor = await currentActor();
   const note = input.note === undefined ? '' : cleanText(input.note, 'Note', MAX_TEXT);
   const title = input.title === undefined ? undefined : cleanTitle(input.title);
   const summary = input.summary === undefined ? undefined : cleanText(input.summary, 'Summary', MAX_TEXT);

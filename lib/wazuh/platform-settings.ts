@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { CURRENT_USER } from './incident-types';
+import { currentActor } from '../auth/actor';
+import { parseAddresses } from './mailer';
 
 // Platform-wide settings (organisation name, timezone, dashboard link) and the scheduled report
 // summary. Stored as JSON in INCIDENTS_DATA_DIR next to the other stores so it survives rebuilds.
@@ -20,12 +21,32 @@ export type ReportSchedule = {
   weekday: number;
 };
 
+export const RETENTION_OPTIONS = [30, 90, 180, 365] as const;
+
+export type DailyArchive = { enabled: boolean; retentionDays: number };
+
+export const DEFAULT_WEBMAIL_URL = 'https://rmail.colocity.host/modern/email/Inbox';
+
+/** Who report emails go to. SMTP server and password live in the environment (lib/wazuh/mailer.ts). */
+export type EmailSettings = {
+  /** Default recipients (seniors) filled in when emailing a report. */
+  to: string[];
+  cc: string[];
+  /** Email the automatic daily report (PDF) to `to` / `cc` as soon as it is saved. */
+  dailyEnabled: boolean;
+  /** Team webmail, opened from the dashboard when SMTP is not set up. */
+  webmailUrl: string;
+};
+
 export type PlatformSettings = {
   orgName: string;
   timezone: string;
   /** Public base URL of this dashboard, used for links in Discord messages. */
   dashboardUrl: string;
   reportSchedule: ReportSchedule;
+  /** Automatic end-of-day report saved to the report archive (lib/wazuh/report-archive.ts). */
+  dailyArchive: DailyArchive;
+  email: EmailSettings;
   updatedAt: string | null;
   updatedBy: string | null;
 };
@@ -48,6 +69,8 @@ const DEFAULTS: StoreFile = {
     timezone: 'Asia/Dhaka',
     dashboardUrl: '',
     reportSchedule: { enabled: false, frequency: 'daily', hour: 9, weekday: 0 },
+    dailyArchive: { enabled: true, retentionDays: 90 },
+    email: { to: [], cc: [], dailyEnabled: false, webmailUrl: DEFAULT_WEBMAIL_URL },
     updatedAt: null,
     updatedBy: null
   },
@@ -84,7 +107,7 @@ export async function readPlatformStore(): Promise<StoreFile> {
   const parsed = JSON.parse(raw) as Partial<StoreFile>;
   if (!parsed.settings || !parsed.state) throw new Error('Platform settings file is malformed');
   return {
-    settings: { ...DEFAULTS.settings, ...parsed.settings, reportSchedule: { ...DEFAULTS.settings.reportSchedule, ...parsed.settings.reportSchedule } },
+    settings: { ...DEFAULTS.settings, ...parsed.settings, reportSchedule: { ...DEFAULTS.settings.reportSchedule, ...parsed.settings.reportSchedule }, dailyArchive: { ...DEFAULTS.settings.dailyArchive, ...parsed.settings.dailyArchive }, email: { ...DEFAULTS.settings.email, ...parsed.settings.email } },
     state: { ...DEFAULTS.state, ...parsed.state }
   };
 }
@@ -155,9 +178,9 @@ export async function saveGeneralSettings(body: unknown) {
   if (!timezone || !isTimezone(timezone)) throw new PlatformSettingsError('Unknown timezone');
   const dashboardUrl = cleanDashboardUrl(input.dashboardUrl);
 
+  const by = await currentActor();
   return withPlatformStore((store) => {
-    // There are no user accounts yet, so every change is recorded as the admin account.
-    store.settings = { ...store.settings, orgName, timezone, dashboardUrl, updatedAt: new Date().toISOString(), updatedBy: CURRENT_USER };
+    store.settings = { ...store.settings, orgName, timezone, dashboardUrl, updatedAt: new Date().toISOString(), updatedBy: by };
     return store.settings;
   });
 }
@@ -172,12 +195,48 @@ export async function saveReportSchedule(body: unknown) {
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new PlatformSettingsError('Weekday must be 0–6');
   const enabled = Boolean(input.enabled);
 
+  const by = await currentActor();
   return withPlatformStore((store) => {
     const schedule: ReportSchedule = { enabled, frequency, hour, weekday };
-    store.settings = { ...store.settings, reportSchedule: schedule, updatedAt: new Date().toISOString(), updatedBy: CURRENT_USER };
+    store.settings = { ...store.settings, reportSchedule: schedule, updatedAt: new Date().toISOString(), updatedBy: by };
     // Starting (or changing) a schedule should not immediately send the slot that has already passed.
     store.state.lastSlot = enabled ? currentSlot(schedule, store.settings.timezone)?.toISOString() ?? null : store.state.lastSlot;
     return { settings: store.settings, state: store.state };
+  });
+}
+
+export async function saveDailyArchive(body: unknown) {
+  const input = asObject(body);
+  const retentionDays = Number(input.retentionDays);
+  if (!RETENTION_OPTIONS.includes(retentionDays as (typeof RETENTION_OPTIONS)[number])) throw new PlatformSettingsError(`Keep reports for ${RETENTION_OPTIONS.join(', ')} days`);
+  const by = await currentActor();
+  return withPlatformStore((store) => {
+    store.settings = { ...store.settings, dailyArchive: { enabled: Boolean(input.enabled), retentionDays }, updatedAt: new Date().toISOString(), updatedBy: by };
+    return store.settings.dailyArchive;
+  });
+}
+
+export async function saveEmailSettings(body: unknown) {
+  const input = asObject(body);
+  const error = (message: string) => new PlatformSettingsError(message);
+  const to = parseAddresses(input.to, 'To', error);
+  const cc = parseAddresses(input.cc, 'CC', error);
+  const dailyEnabled = Boolean(input.dailyEnabled);
+  if (dailyEnabled && !to.length) throw error('Add at least one recipient to email the daily report');
+  let webmailUrl = DEFAULT_WEBMAIL_URL;
+  if (typeof input.webmailUrl === 'string' && input.webmailUrl.trim()) {
+    try {
+      const url = new URL(input.webmailUrl.trim());
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error();
+      webmailUrl = url.toString();
+    } catch {
+      throw error('Webmail link must be a full http(s) URL');
+    }
+  }
+  const by = await currentActor();
+  return withPlatformStore((store) => {
+    store.settings = { ...store.settings, email: { to, cc, dailyEnabled, webmailUrl }, updatedAt: new Date().toISOString(), updatedBy: by };
+    return store.settings.email;
   });
 }
 

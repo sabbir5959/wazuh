@@ -1,5 +1,6 @@
 import { readStore as readNotificationStore } from './notification-settings';
-import { postDiscord, type DiscordResult } from './notifier';
+import { mentionPayload, postDiscord, type DiscordResult } from './notifier';
+import type { ArchiveRecord } from './report-archive';
 import { appendRun, currentSlot, periodMs, readPlatformStore, withPlatformStore, type PlatformSettings } from './platform-settings';
 import { getReport, type Report } from './report';
 
@@ -54,7 +55,7 @@ export function summaryEmbed(report: Report, settings: PlatformSettings, title: 
     color: critical ? 0xe20a0a : 0x152d52,
     fields: fields.slice(0, 25),
     timestamp: report.generatedAt,
-    footer: { text: `${settings.orgName} SOC · Wazuh` }
+    footer: { text: 'Wazuh · SOC Dashboard' }
   };
 }
 
@@ -103,4 +104,50 @@ export async function runReportScheduleOnce() {
   } finally {
     running = false;
   }
+}
+
+// --- Forwarding a saved report ----------------------------------------------------------------
+
+const PRIORITY_COLOR = { P1: 0xb00000, P2: 0xf97316, P3: 0xe3c200 } as const;
+
+function escalationEmbeds(record: ArchiveRecord & { kind: 'escalation' }, settings: PlatformSettings) {
+  const { escalation: data, note } = record;
+  const link = settings.dashboardUrl ? `${settings.dashboardUrl}/reports/archive/${record.id}` : undefined;
+  const fields: Array<{ name: string; value: string; inline: boolean }> = [
+    { name: 'Priority', value: note.priority, inline: true },
+    { name: `Alerts (level ${data.minLevel}+)`, value: fmt(data.totals.events), inline: true },
+    { name: 'Agents', value: fmt(data.totals.agents), inline: true }
+  ];
+  if (note.impact) fields.push({ name: 'Impact / scope', value: clip(note.impact, 1000), inline: false });
+  if (note.recommendation) fields.push({ name: 'Recommended action', value: clip(note.recommendation, 1000), inline: false });
+  if (data.groups.length) {
+    fields.push({
+      name: 'Findings',
+      value: clip(data.groups.slice(0, 6).map((group) => `• L${group.level} ${group.description} — ${fmt(group.count)} on ${group.agents.slice(0, 2).map((agent) => agent.name).join(', ')}${group.sourceIps[0] ? ` from \`${group.sourceIps[0].ip}\`` : ''}`).join('\n'), 1000),
+      inline: false
+    });
+  }
+  if (data.incidents.length) fields.push({ name: 'Open high/critical incidents', value: clip(data.incidents.slice(0, 5).map((item) => `• [${item.severity}] ${item.title}`).join('\n'), 1000), inline: false });
+  return [{
+    title: clip(`🚨 Escalation ${note.priority}: ${note.title}`, 250),
+    url: link,
+    description: clip(`${periodLabel(record.window.start, record.window.end, settings.timezone)}\n\n${note.summary}${link ? '\n\nFull report (download HTML / CSV) on the dashboard.' : ''}`, 3500),
+    color: PRIORITY_COLOR[note.priority],
+    fields: fields.slice(0, 25),
+    timestamp: record.createdAt,
+    footer: { text: `SOC Dashboard · prepared by ${record.createdBy}` }
+  }];
+}
+
+/** Posts a saved report (daily summary or escalation) to the Discord channel. */
+export async function sendArchivedToDiscord(record: ArchiveRecord): Promise<DiscordResult> {
+  const [{ settings: notify }, { settings }] = await Promise.all([readNotificationStore(), readPlatformStore()]);
+  if (!notify.discord.webhookUrl) return { ok: false, error: 'No Discord webhook is set up. Add one on the Notifications page.' };
+  if (record.kind === 'escalation') {
+    // Escalations are meant to be seen, so they use the mention set on the Notifications page.
+    return postDiscord(notify.discord.webhookUrl, { ...mentionPayload(notify.discord.mention), embeds: escalationEmbeds(record, settings) });
+  }
+  const embed = summaryEmbed(record.report, settings, record.title);
+  if (settings.dashboardUrl) embed.url = `${settings.dashboardUrl}/reports/archive/${record.id}`;
+  return postDiscord(notify.discord.webhookUrl, { embeds: [embed] });
 }
