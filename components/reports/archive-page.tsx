@@ -11,6 +11,7 @@ import type { DailyArchive } from '@/lib/wazuh/platform-settings';
 import { EmailSettingsCard } from './email-settings';
 import { ExportMenu } from './report-actions';
 import { useTimezoneFormat } from './reports-page';
+import { alertDialog, confirmDialog } from '@/components/soc/confirm-dialog';
 
 type Payload = { status: string; message?: string; items: ArchiveMeta[]; dailyArchive: DailyArchive; timezone: string; orgName: string; discordConfigured: boolean };
 type Filter = 'all' | 'daily' | 'escalation';
@@ -85,14 +86,14 @@ export function ReportArchivePage() {
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const remove = async (item: ArchiveMeta) => {
-    if (!window.confirm(`Delete "${item.title}"? This cannot be undone.`)) return;
+    if (!(await confirmDialog({ title: 'Delete this report?', message: <><span className="text-slate-200">{item.title}</span> is removed from the archive. This cannot be undone.</>, confirmLabel: 'Delete report', tone: 'danger' }))) return;
     setDeleting(item.id);
     try {
       const response = await fetch(`/api/reports/archive/${item.id}`, { method: 'DELETE' });
       if (!response.ok) throw new Error();
       setTick((value) => value + 1);
     } catch {
-      window.alert('Could not delete the report.');
+      void alertDialog({ title: 'Could not delete the report', message: 'Please try again.', tone: 'danger' });
     } finally {
       setDeleting(null);
     }

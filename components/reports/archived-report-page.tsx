@@ -11,6 +11,7 @@ import type { ArchiveMeta, ArchiveRecord } from '@/lib/wazuh/report-archive';
 import { EscalationFindings, EscalationNoteView } from './escalation-body';
 import { ReportActions } from './report-actions';
 import { ALL_SECTIONS, ReportBody, useTimezoneFormat } from './reports-page';
+import { alertDialog, confirmDialog } from '@/components/soc/confirm-dialog';
 
 type Payload = { status: string; message?: string; record: ArchiveRecord; org: { orgName: string; timezone: string }; discordConfigured: boolean };
 
@@ -30,13 +31,13 @@ export function ArchivedReportPage({ id }: { id: string }) {
   const history = sent ?? record.sent ?? [];
 
   const remove = async () => {
-    if (!window.confirm(`Delete "${record.title}"? This cannot be undone.`)) return;
+    if (!(await confirmDialog({ title: 'Delete this report?', message: <><span className="text-slate-200">{record.title}</span> is removed from the archive. This cannot be undone.</>, confirmLabel: 'Delete report', tone: 'danger' }))) return;
     setDeleting(true);
     const response = await fetch(`/api/reports/archive/${record.id}`, { method: 'DELETE' }).catch(() => null);
     if (response?.ok) router.push('/reports/archive');
     else {
       setDeleting(false);
-      window.alert('Could not delete the report.');
+      void alertDialog({ title: 'Could not delete the report', message: 'Please try again.', tone: 'danger' });
     }
   };
 

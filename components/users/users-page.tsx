@@ -5,6 +5,7 @@ import { Check, Copy, Eye, EyeOff, KeyRound, Loader2, Lock, Pencil, Plus, Refres
 import { PageFrame } from '@/components/soc/page-frame';
 import { useMe } from '@/components/auth/session-context';
 import { ACCESS_LEVELS, MODULES, fullPermissions, type Access, type ModuleKey, type Permissions } from '@/lib/auth/modules';
+import { confirmDialog } from '@/components/soc/confirm-dialog';
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
 const FIELD = 'mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40 disabled:opacity-60';
@@ -306,7 +307,7 @@ function UserRow({ user, roles, isMe, editable, onDone, onCredentials }: { user:
 
   const save = () => run(async () => { await call(`/api/users/${user.id}`, 'PATCH', isMe ? { name, email } : { name, email, roleId }); return `Saved ${user.username}.`; });
   const toggle = () => run(async () => {
-    if (!user.disabled && !window.confirm(`Disable ${user.name}? They are signed out at once and cannot sign in until enabled again.`)) return;
+    if (!user.disabled && !(await confirmDialog({ title: `Disable ${user.name}?`, message: <>They are signed out at once and cannot sign in until enabled again. Their account and history are kept.</>, confirmLabel: 'Disable user', tone: 'warning' }))) return;
     await call(`/api/users/${user.id}`, 'PATCH', { disabled: !user.disabled });
     return `${user.username} ${user.disabled ? 'enabled' : 'disabled'}.`;
   });
@@ -315,7 +316,7 @@ function UserRow({ user, roles, isMe, editable, onDone, onCredentials }: { user:
     onCredentials({ kind: 'reset', username: payload.user.username, name: payload.user.name, password: payload.password });
   });
   const remove = () => run(async () => {
-    if (!window.confirm(`Delete the account ${user.username}? This cannot be undone. Their name stays on incidents and reports they worked on.`)) return;
+    if (!(await confirmDialog({ title: `Delete ${user.name}?`, message: <>The account <span className="font-mono text-slate-200">{user.username}</span> is removed permanently. This cannot be undone. Their name stays on incidents and reports they worked on.</>, confirmLabel: 'Delete account', tone: 'danger' }))) return;
     await call(`/api/users/${user.id}`, 'DELETE');
     return `Deleted ${user.username}.`;
   });
@@ -518,7 +519,7 @@ function RolesTab({ users, roles, editable, reload }: { users: User[]; roles: Ro
   };
 
   const remove = async () => {
-    if (!draft?.id || !window.confirm(`Delete the role "${draft.name}"?`)) return;
+    if (!draft?.id || !(await confirmDialog({ title: `Delete the role "${draft.name}"?`, message: 'This cannot be undone.', confirmLabel: 'Delete role', tone: 'danger' }))) return;
     setBusy(true);
     setMessage(null);
     try {

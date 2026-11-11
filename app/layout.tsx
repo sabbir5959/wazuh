@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { PAYNEXT_BRAND } from '@/lib/paynext-brand';
 import { SocShell } from '@/components/soc/soc-shell';
+import { ConfirmHost } from '@/components/soc/confirm-dialog';
 
 export const metadata: Metadata = {
   title: PAYNEXT_BRAND.pageTitle,
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body className="bg-bg text-text antialiased">
         <SocShell>{children}</SocShell>
+        <ConfirmHost />
       </body>
     </html>
   );
