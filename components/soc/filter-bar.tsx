@@ -8,9 +8,9 @@ type FilterField = {
 
 export function FilterBar({ fields }: { fields: FilterField[] }) {
   return (
-    <div className="grid gap-3 rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel md:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 rounded-lg border border-white/10 bg-surface/90 p-3 shadow-panel sm:p-4 xl:grid-cols-4">
       {fields.map((field) => (
-        <label key={field.label} className="space-y-2 text-sm text-slate-400">
+        <label key={field.label} className="min-w-0 space-y-2 text-sm text-slate-400">
           <span className="block ">{field.label}</span>
           {field.options ? (
             <select

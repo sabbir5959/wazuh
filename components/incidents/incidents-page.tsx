@@ -56,7 +56,7 @@ function Kpis({ incidents, loading }: { incidents: Incident[]; loading: boolean 
   const show = (value: string | number) => (loading ? '—' : value);
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-4">
       <MetricCard label="Active incidents" value={show(active.length)} hint="Open, investigating or contained" icon={AlertTriangle} />
       <MetricCard label="Critical + high" value={show(urgent)} hint="Active only" icon={Flame} accent="border-red-500/30 bg-red-500/10 text-red-300" />
       <MetricCard label="Unassigned" value={show(unassigned)} hint="Active with no owner" icon={UserX} accent="border-orange-500/30 bg-orange-500/10 text-orange-300" />

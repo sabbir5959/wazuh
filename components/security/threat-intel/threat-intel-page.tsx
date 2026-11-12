@@ -14,7 +14,7 @@ import type { FeedResult, FeedStatus } from '@/lib/wazuh/intel-feeds';
 import type { CountRow, IndicatorLookup, IpIndicator, MaliciousFile, ThreatIntelOverview, Verdict } from '@/lib/wazuh/threat-intel';
 import type { ApiMode, SeverityLabel } from '@/lib/wazuh/types';
 
-const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
+const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 
 const VERDICT_STYLE: Record<Verdict, { label: string; badge: string; bar: string }> = {
   malicious: { label: 'Malicious', badge: 'border-red-500/40 bg-red-500/15 text-red-300', bar: 'bg-critical' },
@@ -65,7 +65,7 @@ function KpiCard({ label, value, hint, icon: Icon, tone, loading }: { label: str
           <Icon className="h-4 w-4" />
         </div>
       </div>
-      {loading ? <Skeleton className="mt-3 h-9 w-24" /> : <div className="mt-2 text-2xl font-semibold tabular-nums text-white">{value}</div>}
+      {loading ? <Skeleton className="mt-3 h-9 w-24" /> : <div className="mt-2 text-xl font-semibold sm:text-2xl tabular-nums text-white">{value}</div>}
       {hint ? <div className="mt-2 text-sm text-slate-500">{hint}</div> : null}
     </div>
   );
@@ -490,7 +490,7 @@ export function ThreatIntelPage() {
 
       <FeedStrip feeds={feeds} overview={data} />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-4">
         <KpiCard label="Malicious IPs" value={(data?.verdicts.malicious ?? 0).toLocaleString()} hint={data ? `${data.outboundRisky.toLocaleString()} risky IPs reached from inside` : undefined} icon={ShieldAlert} tone="border-red-500/30 bg-red-500/10 text-red-300" loading={loading} />
         <KpiCard label="Suspicious IPs" value={(data?.verdicts.suspicious ?? 0).toLocaleString()} hint={data ? `of ${data.publicIps.toLocaleString()} external IPs seen` : undefined} icon={ShieldQuestion} tone="border-orange-500/30 bg-orange-500/10 text-orange-300" loading={loading} />
         <KpiCard label="Tor / VPN sources" value={((data?.anonymizers.tor ?? 0) + (data?.anonymizers.vpn ?? 0)).toLocaleString()} hint={data ? `${data.anonymizers.tor} Tor · ${data.anonymizers.vpn} VPN · ${data.anonymizers.hosting} hosting` : undefined} icon={Radar} tone="border-yellow-500/30 bg-yellow-500/10 text-yellow-200" loading={loading} />

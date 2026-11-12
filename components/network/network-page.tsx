@@ -18,7 +18,7 @@ import type { AlertRow, ApiMode, SeverityLabel } from '@/lib/wazuh/types';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
 import { compactNumber } from '@/components/charts/viz';
 
-const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
+const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 const ALLOWED_COLOR = CHART_COLORS.navy;
 const BLOCKED_COLOR = STATUS_COLORS.critical;
 
@@ -87,7 +87,7 @@ function KpiCard({ label, value, hint, icon: Icon, tone, loading }: { label: str
           <Icon className="h-4 w-4" />
         </div>
       </div>
-      {loading ? <Skeleton className="mt-3 h-9 w-24" /> : <div className="mt-2 text-2xl font-semibold tabular-nums text-white">{value}</div>}
+      {loading ? <Skeleton className="mt-3 h-9 w-24" /> : <div className="mt-2 text-xl font-semibold sm:text-2xl tabular-nums text-white">{value}</div>}
       {hint ? <div className="mt-2 text-sm text-slate-500">{hint}</div> : null}
     </div>
   );
@@ -199,7 +199,7 @@ function ScannerList({ rows, onSelect, geo }: { rows: NetworkSourceRow[]; onSele
             <div className="mt-0.5 text-sm text-slate-500">{row.destinations.toLocaleString()} hosts · {row.count.toLocaleString()} events · {percent(row.denied, row.count)} blocked</div>
           </div>
           <div className="shrink-0 text-right">
-            <div className="text-2xl font-semibold tabular-nums text-orange-300">{row.ports.toLocaleString()}</div>
+            <div className="text-xl font-semibold sm:text-2xl tabular-nums text-orange-300">{row.ports.toLocaleString()}</div>
             <div className="text-sm text-slate-500">ports</div>
           </div>
         </button>
@@ -352,7 +352,7 @@ function FilterForm({ filters, onApply, protocols, actions }: { filters: Filters
   useEffect(() => setDraft(filters), [filters]);
 
   const input = (key: 'sourceIp' | 'destinationIp' | 'port', placeholder: string) => (
-    <label className="space-y-1.5 text-sm text-slate-400">
+    <label className="min-w-0 space-y-1.5 text-sm text-slate-400">
       <span className="block ">{FILTER_LABELS[key]}</span>
       <input
         value={draft[key]}
@@ -363,7 +363,7 @@ function FilterForm({ filters, onApply, protocols, actions }: { filters: Filters
     </label>
   );
   const select = (key: 'protocol' | 'action', options: string[]) => (
-    <label className="space-y-1.5 text-sm text-slate-400">
+    <label className="min-w-0 space-y-1.5 text-sm text-slate-400">
       <span className="block ">{FILTER_LABELS[key]}</span>
       <select
         value={draft[key]}
@@ -379,14 +379,14 @@ function FilterForm({ filters, onApply, protocols, actions }: { filters: Filters
   return (
     <form
       onSubmit={(event) => { event.preventDefault(); onApply({ ...draft, sourceIp: draft.sourceIp.trim(), destinationIp: draft.destinationIp.trim(), port: draft.port.trim() }); }}
-      className={`${PANEL} grid gap-3 md:grid-cols-3 xl:grid-cols-[1fr_1fr_0.6fr_0.7fr_0.7fr_auto] xl:items-end`}
+      className={`${PANEL} grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-[1fr_1fr_0.6fr_0.7fr_0.7fr_auto] xl:items-end`}
     >
       {input('sourceIp', '185.224.128.16')}
       {input('destinationIp', '10.0.0.5')}
       {input('port', '22')}
       {select('protocol', protocols)}
       {select('action', actions)}
-      <button type="submit" className="inline-flex items-center justify-center gap-2 rounded-md border border-brand-500/30 bg-brand-500/10 px-4 py-2.5 text-sm text-brand-200 hover:bg-brand-500/20">
+      <button type="submit" className="col-span-2 inline-flex md:col-span-1 items-center justify-center gap-2 rounded-md border border-brand-500/30 bg-brand-500/10 px-4 py-2.5 text-sm text-brand-200 hover:bg-brand-500/20">
         <Search className="h-4 w-4" />
         Apply
       </button>
@@ -475,7 +475,7 @@ export function NetworkPage() {
         <div className="rounded-md border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">{network.data.message}</div>
       ) : null}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-5">
         <KpiCard label="Network events" value={formatNumber(summary?.total)} hint={describeRange(time.range)} icon={Activity} tone="border-brand-500/20 bg-brand-500/10 text-brand-200" loading={loading} />
         <KpiCard label="Blocked" value={formatNumber(summary?.denied)} hint={summary ? `${percent(summary.denied, summary.total)} of traffic` : undefined} icon={Ban} tone="border-red-500/20 bg-red-500/10 text-red-300" loading={loading} />
         <KpiCard label="Allowed" value={formatNumber(summary ? allowed : null)} hint={summary ? `${percent(allowed, summary.total)} of traffic` : undefined} icon={CheckCircle2} tone="border-emerald-500/20 bg-emerald-500/10 text-emerald-300" loading={loading} />

@@ -14,7 +14,7 @@ import type { AlertRow, AlertTrendPoint, SeverityBucket } from '@/lib/wazuh/type
 type Stats = { status: string; updatedAt: string; kpis: { totalAlerts: number | null; critical: number | null; high: number | null; medium: number | null; low: number | null }; alertTrend: AlertTrendPoint[]; severityDistribution: SeverityBucket[] };
 type Alerts = { status: string; items: AlertRow[]; total: number };
 type Mitre = { summary?: { topTactics?: Array<{ tactic: string; count: number }> } };
-const panel = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
+const panel = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 const sev = [
   { key: 'critical', label: 'Critical', color: '#e20a0a' },
   { key: 'high', label: 'High', color: '#f97316' },
@@ -27,7 +27,7 @@ function Unavailable({ title, message }: { title: string; message: string }) {
 }
 
 function Metric({ label, value, note, icon: Icon, tone }: { label: string; value: string; note: string; icon: typeof Activity; tone: string }) {
-  return <div className={panel}><div className="flex items-center justify-between text-sm text-slate-400"><span>{label}</span><Icon className={`h-4 w-4 ${tone}`} /></div><div className="mt-3 text-3xl font-semibold tabular-nums text-white">{value}</div><div className="mt-1 text-sm text-slate-500">{note}</div></div>;
+  return <div className={panel}><div className="flex items-center justify-between text-sm text-slate-400"><span>{label}</span><Icon className={`h-4 w-4 ${tone}`} /></div><div className="mt-3 text-2xl font-semibold sm:text-3xl tabular-nums text-white">{value}</div><div className="mt-1 text-sm text-slate-500">{note}</div></div>;
 }
 
 export function AnalystWorkspace() {
@@ -48,7 +48,7 @@ export function AnalystWorkspace() {
   const buckets = stats.data?.severityDistribution ?? [];
 
   return <PageFrame eyebrow="SOC Analysts" title="Shift handover & triage" description="A live operational view of alert volume, severity, sources, and recent events from Wazuh." actions={<TimeControls time={time} refreshing={stats.loading || alerts.loading} />}>
-    <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-4">
       <Metric label="Alerts in range" value={total == null ? '—' : total.toLocaleString()} note={`Selected period · ${range}`} icon={Activity} tone="text-brand-300" />
       <Metric label="Critical alerts" value={stats.data?.kpis.critical?.toLocaleString() ?? '—'} note="Requires urgent review" icon={ShieldAlert} tone="text-red-300" />
       <Metric label="High alerts" value={stats.data?.kpis.high?.toLocaleString() ?? '—'} note="Review in triage queue" icon={AlertTriangle} tone="text-orange-300" />

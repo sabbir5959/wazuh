@@ -14,15 +14,15 @@ export function MetricCard({
   accent?: string;
 }) {
   return (
-    <div className="rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel">
+    <div className="min-w-0 rounded-lg border border-white/10 bg-surface/90 p-3 shadow-panel sm:p-4">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="text-sm text-slate-500">{label}</div>
-          <div className="mt-3 text-2xl font-semibold text-white">{value}</div>
-          {hint ? <div className="mt-2 text-sm text-slate-500">{hint}</div> : null}
+          <div className="mt-3 text-xl font-semibold sm:text-2xl text-white">{value}</div>
+          {hint ? <div className="mt-2 text-xs text-slate-500 sm:text-sm">{hint}</div> : null}
         </div>
-        <div className={`rounded-md border px-3 py-3 ${accent}`}>
-          <Icon className="h-5 w-5" />
+        <div className={`shrink-0 rounded-md border p-2 sm:p-3 ${accent}`}>
+          <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
         </div>
       </div>
     </div>

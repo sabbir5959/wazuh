@@ -31,7 +31,7 @@ import type {
 
 // Wazuh normally indexes alerts continuously; a longer silence usually means the pipeline is broken.
 const STALE_INGESTION_MINUTES = 30;
-const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
+const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 
 const SEVERITY_STYLE: Record<SeverityLabel, { badge: string; bar: string; label: string }> = {
   critical: { badge: 'border-red-500/30 bg-red-500/10 text-red-300', bar: 'bg-critical', label: 'Critical' },
@@ -123,7 +123,7 @@ function KpiCard({ label, value, hint, icon: Icon, href, tone, loading }: {
           <Icon className="h-4 w-4" />
         </div>
       </div>
-      {loading ? <Skeleton className="mt-3 h-9 w-24" /> : <div className="mt-2 text-2xl font-semibold tabular-nums text-white">{value}</div>}
+      {loading ? <Skeleton className="mt-3 h-9 w-24" /> : <div className="mt-2 text-xl font-semibold sm:text-2xl tabular-nums text-white">{value}</div>}
       <div className="mt-2 flex items-center justify-between text-sm text-slate-500">
         <span>{hint}</span>
         <ArrowRight className="h-3.5 w-3.5 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
@@ -226,7 +226,7 @@ function AgentHealthPanel({ agents, loading }: { agents: AgentSummary | null; lo
                 <span className={`h-2 w-2 rounded-full ${row.dot}`} />
                 {row.label}
               </div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums text-white">{formatNumber(row.value)}</div>
+              <div className="mt-1 text-xl font-semibold sm:text-2xl tabular-nums text-white">{formatNumber(row.value)}</div>
             </div>
           ))}
         </div>
@@ -339,7 +339,7 @@ function ModuleTile({ label, description, href, icon: Icon, total, loading }: {
         <div className="truncate text-sm text-slate-500">{description}</div>
       </div>
       <div className="text-right">
-        {loading ? <Skeleton className="h-7 w-12" /> : <div className="text-2xl font-semibold tabular-nums text-white">{formatNumber(total)}</div>}
+        {loading ? <Skeleton className="h-7 w-12" /> : <div className="text-xl font-semibold sm:text-2xl tabular-nums text-white">{formatNumber(total)}</div>}
         <ArrowRight className="ml-auto mt-1 h-3.5 w-3.5 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-brand-300" />
       </div>
     </Link>
@@ -461,7 +461,7 @@ export function CommandCenter() {
         </div>
       ) : null}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-5">
         <KpiCard label="Total alerts" value={formatNumber(kpis?.totalAlerts)} hint={describeRange(time.range)} icon={Activity} href={alertsHref(linkParams)} tone="border-brand-500/20 bg-brand-500/10 text-brand-200" loading={stats.initialLoading} />
         <KpiCard label="Critical" value={formatNumber(kpis?.critical)} hint="Level 12–15" icon={ShieldAlert} href={`/alerts/critical?${new URLSearchParams(linkParams)}`} tone="border-red-500/20 bg-red-500/10 text-red-300" loading={stats.initialLoading} />
         <KpiCard label="High" value={formatNumber(kpis?.high)} hint="Level 8–11" icon={AlertTriangle} href={alertsHref({ ...linkParams, severity: 'high' })} tone="border-orange-500/20 bg-orange-500/10 text-orange-300" loading={stats.initialLoading} />

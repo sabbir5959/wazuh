@@ -237,7 +237,7 @@ export function FimDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
         <div className={`space-y-5 transition-opacity ${loading ? 'opacity-60' : ''}`}>
           {!eventsOnly ? (
             <>
-              <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-4">
                 <MetricCard label="Total FIM events" value={fmt(summary.total)} hint={`on ${summary.agentCount} agents`} icon={FileText} />
                 <MetricCard label="Added" value={fmt(summary.added)} hint={`${pct(summary.added, summary.total).toFixed(1)}% · rule 554`} icon={PlusCircle} accent="border-emerald-500/30 bg-emerald-500/10 text-emerald-300" />
                 <MetricCard label="Modified" value={fmt(summary.modified)} hint={`${pct(summary.modified, summary.total).toFixed(1)}% · rule 550`} icon={PencilLine} accent="border-amber-500/30 bg-amber-500/10 text-amber-200" />

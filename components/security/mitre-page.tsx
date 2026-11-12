@@ -248,7 +248,7 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
         <div className={`space-y-5 transition-opacity ${loading ? 'opacity-60' : ''}`}>
           {!eventsOnly ? (
             <>
-              <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+              <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-5">
                 <MetricCard label="ATT&CK alerts" value={fmt(summary.total)} hint={`${fmt(summary.ruleCount)} distinct detection rules`} icon={Swords} />
                 <MetricCard label="Critical / High" value={`${fmt(summary.severity.critical ?? 0)} / ${fmt(summary.severity.high ?? 0)}`} hint="level 8 and above" icon={AlertTriangle} accent="border-red-500/30 bg-red-500/10 text-red-300" />
                 <MetricCard label="Techniques" value={fmt(summary.techniqueCount)} hint="unique technique IDs" icon={Layers} />

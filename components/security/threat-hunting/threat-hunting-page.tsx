@@ -48,13 +48,13 @@ function StatTile({ label, value, icon: Icon, tone, href, loading }: { label: st
         <span className="text-sm text-slate-500">{label}</span>
         <span className={`rounded-md border p-2 ${tone}`}><Icon className="h-4 w-4" /></span>
       </div>
-      <div className="mt-3 text-2xl font-semibold tabular-nums tracking-tight text-white">
+      <div className="mt-3 text-xl font-semibold sm:text-2xl tabular-nums tracking-tight text-white">
         {loading || value === undefined ? <span className="inline-block h-9 w-28 animate-pulse rounded-md bg-white/[0.06]" /> : value.toLocaleString()}
       </div>
       {href ? <div className="mt-2 inline-flex items-center gap-1 text-sm text-brand-300">View events <ArrowRight className="h-3 w-3" /></div> : <div className="mt-2 text-sm text-slate-500">All alerts in range</div>}
     </>
   );
-  const className = 'block rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel transition';
+  const className = 'block rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel transition sm:p-5';
   return href ? <Link href={href} className={`${className} hover:border-brand-500/40`}>{body}</Link> : <div className={className}>{body}</div>;
 }
 
@@ -90,7 +90,7 @@ function Dashboard({ state }: { state: DiscoverState }) {
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-4">
         <StatTile label="Total" value={data?.total} icon={Sigma} tone="border-white/10 bg-white/[0.04] text-slate-300" loading={initialLoading} />
         <StatTile label="Level 12 or above alerts" value={data?.level12} icon={ShieldAlert} tone="border-red-500/30 bg-red-500/10 text-red-300" href={withQuery(state, events, 'rule.level:>=12')} loading={initialLoading} />
         <StatTile label="Authentication failure" value={data?.authFailure} icon={KeyRound} tone="border-orange-500/30 bg-orange-500/10 text-orange-300" href={withQuery(state, events, 'rule.groups:(win_authentication_failed OR authentication_failed OR authentication_failures)')} loading={initialLoading} />

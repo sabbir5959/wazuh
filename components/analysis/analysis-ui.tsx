@@ -5,7 +5,7 @@ import { Check, Copy } from 'lucide-react';
 import { STATUS_COLORS } from '@/lib/chart-theme';
 import { severityLabelFromLevel } from '@/lib/wazuh/severity';
 
-export const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
+export const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 export const fmt = (value: number) => value.toLocaleString();
 export const pct = (value: number, digits = 1) => `${(value * 100).toFixed(digits)}%`;
 

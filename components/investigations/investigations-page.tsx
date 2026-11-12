@@ -22,7 +22,7 @@ import { severityLabelFromLevel } from '@/lib/wazuh/severity';
 import type { SeverityLabel } from '@/lib/wazuh/types';
 
 const INDEX = 'wazuh-alerts-*';
-const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
+const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 const ENTITY_KEYS = Object.keys(ENTITY_TYPES) as EntityType[];
 
 const SEVERITY_STYLE: Record<SeverityLabel, { badge: string; dot: string; label: string }> = {
@@ -185,7 +185,7 @@ function StatTile({ label, value, hint, icon: Icon, tone }: { label: string; val
         <span className="text-sm text-slate-500">{label}</span>
         <span className={`rounded-md border p-2 ${tone}`}><Icon className="h-4 w-4" /></span>
       </div>
-      <div className="mt-3 truncate text-2xl font-semibold tabular-nums tracking-tight text-white">{value}</div>
+      <div className="mt-3 truncate text-xl font-semibold sm:text-2xl tabular-nums tracking-tight text-white">{value}</div>
       {hint ? <div className="mt-1 truncate text-sm text-slate-500">{hint}</div> : null}
     </div>
   );
@@ -289,7 +289,7 @@ function InvestigationView({ state, entity, onPick }: { state: DiscoverState; en
   if (initialLoading || !result) {
     return (
       <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((key) => <PanelSkeleton key={key} className="h-[132px]" />)}</div>
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-4">{[0, 1, 2, 3].map((key) => <PanelSkeleton key={key} className="h-[132px]" />)}</div>
         <PanelSkeleton className="h-[320px]" />
         <PanelSkeleton className="h-[420px]" />
       </div>
@@ -317,7 +317,7 @@ function InvestigationView({ state, entity, onPick }: { state: DiscoverState; en
         </Link>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-4">
         <StatTile label="Alerts" value={result.total.toLocaleString()} hint={`${result.agentCount.toLocaleString()} agent${result.agentCount === 1 ? '' : 's'} involved`} icon={Sigma} tone="border-white/10 bg-white/[0.04] text-slate-300" />
         <StatTile
           label="Highest severity"

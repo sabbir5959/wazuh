@@ -82,7 +82,7 @@ function EndpointEditor({ label, value, roundUp, onChange }: { label: string; va
         {value === 'now' ? 'now' : resolved ? formatAbsolute(resolved) : value}
       </button>
       {open ? (
-        <div className="absolute right-0 top-full z-40 mt-2 w-[320px] rounded-md border border-white/10 bg-surface p-4 shadow-panel">
+        <div className="absolute right-0 top-full z-40 mt-2 w-[min(320px,calc(100vw-2rem))] rounded-md border border-white/10 bg-surface p-4 shadow-panel">
           <div className="mb-3 flex gap-1 rounded-md bg-white/[0.04] p-1 text-sm">
             {(['absolute', 'relative', 'now'] as const).map((item) => (
               <button key={item} type="button" onClick={() => setTab(item)} className={`flex-1 rounded-md px-2 py-1.5 capitalize ${tab === item ? 'bg-brand-500/15 text-brand-200' : 'text-slate-400 hover:text-white'}`}>{item}</button>
@@ -188,15 +188,15 @@ export function TimePicker({ value, onChange, onRefresh, refreshing, refresh, on
         </button>
 
         {open ? (
-          <div className="absolute right-0 top-full z-40 mt-2 w-[min(440px,calc(100vw-2rem))] divide-y divide-white/10 rounded-md border border-white/10 bg-surface shadow-panel">
+          <div className="absolute left-0 top-full z-40 mt-2 w-[min(440px,calc(100vw-2rem))] divide-y sm:left-auto sm:right-0 divide-white/10 rounded-md border border-white/10 bg-surface shadow-panel">
             <section className="p-4">
               <h4 className="mb-2 text-sm font-semibold text-white">Quick select</h4>
               <div className="flex gap-2">
-                <select value={direction} onChange={(event) => setDirection(event.target.value as 'last' | 'next')} className={`${FIELD} w-24`}>
+                <select value={direction} onChange={(event) => setDirection(event.target.value as 'last' | 'next')} className={`${FIELD} w-20 sm:w-24`}>
                   <option value="last">Last</option>
                   <option value="next">Next</option>
                 </select>
-                <input type="number" min={1} value={amount} onChange={(event) => setAmount(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') quickApply(); }} className={`${FIELD} w-20`} aria-label="Amount" />
+                <input type="number" min={1} value={amount} onChange={(event) => setAmount(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') quickApply(); }} className={`${FIELD} w-16 sm:w-20`} aria-label="Amount" />
                 <select value={unit} onChange={(event) => setUnit(event.target.value as TimeUnit)} className={`${FIELD} min-w-0 flex-1`}>
                   {UNITS.map((item) => <option key={item} value={item}>{UNIT_LABELS[item].plural}</option>)}
                 </select>

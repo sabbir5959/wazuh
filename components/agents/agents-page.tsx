@@ -12,7 +12,7 @@ import { useApi } from '@/components/soc/use-api';
 import { timeAgo } from '@/lib/wazuh/priority';
 import type { AgentAlertCount, AgentDevice, AgentRow, AgentStatus, AgentSummary, AlertRow, ApiMode, SeverityLabel } from '@/lib/wazuh/types';
 
-const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
+const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 
 const STATUS_STYLE: Record<AgentStatus, { label: string; dot: string; badge: string }> = {
   active: { label: 'Active', dot: 'bg-emerald-400', badge: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' },
@@ -81,7 +81,7 @@ function StatusCard({ label, value, icon: Icon, tone, active, onClick, loading }
           <Icon className="h-4 w-4" />
         </div>
       </div>
-      {loading ? <Skeleton className="mt-3 h-9 w-16" /> : <div className="mt-2 text-2xl font-semibold tabular-nums text-white">{value?.toLocaleString() ?? '—'}</div>}
+      {loading ? <Skeleton className="mt-3 h-9 w-16" /> : <div className="mt-2 text-xl font-semibold sm:text-2xl tabular-nums text-white">{value?.toLocaleString() ?? '—'}</div>}
       <div className="mt-2 text-sm text-slate-500">{active ? 'Filtering table' : 'Click to filter'}</div>
     </button>
   );
@@ -432,7 +432,7 @@ export function AgentsPage() {
         <div className="rounded-md border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">Alert counts unavailable: {counts.data.message}</div>
       ) : null}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-5">
         <StatusCard label="Total" value={summary.data?.total} icon={Users} tone="border-brand-500/20 bg-brand-500/10 text-brand-200" active={statusFilter === 'all'} onClick={() => setStatusFilter('all')} loading={loading} />
         <StatusCard label="Active" value={summary.data?.active} icon={CheckCircle2} tone="border-emerald-500/20 bg-emerald-500/10 text-emerald-300" active={statusFilter === 'active'} onClick={() => toggleStatus('active')} loading={loading} />
         <StatusCard

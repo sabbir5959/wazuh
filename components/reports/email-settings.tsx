@@ -60,7 +60,7 @@ export function EmailSettingsCard() {
       {error ? <div className="mt-3 text-sm text-red-300">{error}</div> : null}
       {smtp ? (
         smtp.configured ? (
-          <div className="mt-4 flex items-center gap-2 text-sm text-emerald-300"><CheckCircle2 className="h-4 w-4" />Sending from <span className="font-medium">{smtp.from}</span> via {smtp.host}</div>
+          <div className="mt-4 flex items-start gap-2 text-sm text-emerald-300"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /><span className="min-w-0 break-words">Sending from <span className="break-all font-medium">{smtp.from}</span> via <span className="break-all">{smtp.host}</span></span></div>
         ) : (
           <div className="mt-4 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/[0.07] px-3 py-2 text-sm text-amber-100">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />

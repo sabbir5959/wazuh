@@ -93,7 +93,7 @@ export function NoisePage() {
             {report.candidates.length ? (
               <>
                 <div className="text-sm text-slate-400">If you suppress the {suppressible} rule{suppressible === 1 ? '' : 's'} below</div>
-                <div className="mt-1 text-2xl font-semibold text-white">
+                <div className="mt-1 text-xl font-semibold sm:text-2xl text-white">
                   {fmt(report.reducible)} <span className="text-base font-normal text-slate-400">of {fmt(report.total)} alerts disappear</span> <span className="text-emerald-300">(−{pct(share, 0)})</span>
                 </div>
                 <div className="mt-3 flex h-3 w-full gap-[2px] overflow-hidden rounded" role="img" aria-label={`${pct(share, 0)} noise`}>

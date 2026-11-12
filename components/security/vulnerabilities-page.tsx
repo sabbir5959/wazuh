@@ -193,7 +193,7 @@ export function VulnerabilitiesPage() {
 
       {summary?.available && !unavailable ? (
         <div className={`space-y-5 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-5">
             <MetricCard label="Open vulnerabilities" value={fmt(summary.total)} hint={`${fmt(summary.uniqueCves)} unique CVEs`} icon={Bug} />
             <MetricCard label="Critical" value={fmt(severityCount.critical ?? 0)} hint={`${pct(severityCount.critical ?? 0, summary.total).toFixed(1)}% of total · patch first`} icon={AlertOctagon} accent="border-red-500/30 bg-red-500/10 text-red-300" />
             <MetricCard label="High" value={fmt(severityCount.high ?? 0)} hint={`${pct(severityCount.high ?? 0, summary.total).toFixed(1)}% of total`} icon={ShieldAlert} accent="border-orange-500/30 bg-orange-500/10 text-orange-300" />

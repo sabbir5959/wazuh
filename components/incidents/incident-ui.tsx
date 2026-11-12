@@ -7,7 +7,7 @@ import { ENTITY_TYPES, parseEntity, type Entity, type EntityType } from '@/lib/w
 import { SEVERITY_LABELS, severityLabelTitle } from '@/lib/wazuh/severity';
 import type { SeverityLabel } from '@/lib/wazuh/types';
 
-export const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
+export const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 export const FIELD = 'w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-brand-500/40';
 export const PRIMARY_BUTTON = 'inline-flex items-center justify-center gap-2 rounded-md border border-brand-500/40 bg-brand-500/15 px-3 py-2 text-sm font-medium text-brand-200 hover:bg-brand-500/25 disabled:cursor-not-allowed disabled:opacity-50';
 export const SECONDARY_BUTTON = 'inline-flex items-center justify-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50';

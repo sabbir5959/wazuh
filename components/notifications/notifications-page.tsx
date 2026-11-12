@@ -25,7 +25,7 @@ type Payload = {
   estimate: Estimate | null;
 };
 
-const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel';
+const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 const FIELD = 'mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40';
 const LEVELS = [
   { value: 10, label: 'Level 10+ — high and critical' },

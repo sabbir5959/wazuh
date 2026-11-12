@@ -185,7 +185,7 @@ export function RulesPage() {
 
       {stats ? (
         <div className={`space-y-5 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-4">
             <MetricCard label="Alerts" value={fmt(stats.total)} hint={totalChange == null ? 'no previous data' : `${totalChange >= 0 ? '+' : ''}${totalChange}% vs previous period`} icon={TrendingUp} />
             <MetricCard label="Rules fired" value={fmt(stats.rules.length)} hint={stats.rules[0] ? `top rule = ${pct(stats.rules[0].share, 0)} of alerts` : undefined} icon={Layers3} />
             <MetricCard label="New rules" value={fmt(stats.newRules)} hint="did not fire in the previous period" icon={Sparkles} accent="border-sky-500/30 bg-sky-500/10 text-sky-300" />
