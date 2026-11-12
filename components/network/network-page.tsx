@@ -148,7 +148,7 @@ function IpTable({ rows, kind, onSelect, linkParams, geo }: {
 }) {
   if (rows.length === 0) return <Empty message={`No ${kind} IPs in this range.`} />;
   return (
-    <div className="-mx-5 overflow-x-auto">
+    <div className="-mx-4 sm:-mx-5 overflow-x-auto">
       <table className="min-w-full text-sm">
         <thead>
           <tr className="text-left text-sm text-slate-500">
@@ -264,7 +264,7 @@ function GeographyPanel({ geography, loading, onSelectIp }: { geography: SourceG
       ) : tab === 'anonymizers' && geography.anonymizerLists.length === 0 ? (
         <Empty message="Could not download the Tor / VPN / hosting lists — check the server's internet access." />
       ) : rows.length === 0 ? <Empty message={GEO_TABS.find((item) => item.key === tab)?.empty ?? 'No data.'} /> : (
-        <div className="-mx-5 overflow-x-auto">
+        <div className="-mx-4 sm:-mx-5 overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead>
               <tr className="text-left text-sm text-slate-500">
@@ -559,7 +559,7 @@ export function NetworkPage() {
         ) : (network.data?.items ?? []).length === 0 ? (
           <Empty message="No network events match these filters." />
         ) : (
-          <div className="-mx-5 overflow-x-auto">
+          <div className="-mx-4 sm:-mx-5 overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="text-left text-sm text-slate-500">

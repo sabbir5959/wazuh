@@ -487,7 +487,7 @@ export function AgentsPage() {
 
         <div className="mt-3 text-sm text-slate-500">Showing {visible.length} of {agents.length} agents{sort.key === 'attention' ? ' · sorted by attention (offline first, then alert volume)' : ''}</div>
 
-        <div className="-mx-5 mt-3 overflow-x-auto">
+        <div className="-mx-4 sm:-mx-5 mt-3 overflow-x-auto">
           {loading ? (
             <div className="space-y-2 px-5">{[0, 1, 2, 3, 4, 5].map((index) => <Skeleton key={index} className="h-12" />)}</div>
           ) : (

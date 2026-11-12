@@ -233,3 +233,12 @@ select optgroup {
 @keyframes confirm-fade { from { opacity: 0; } }
 @keyframes confirm-pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
 @media (prefers-reduced-motion: reduce) { .confirm-backdrop, .confirm-panel { animation: none; } }
+
+@layer base {
+  /* Grid items default to `min-width: auto`, so a wide table or a long unbroken value inside a
+     panel stretches its column past the screen on phones. Let items shrink; their own
+     overflow-x-auto / truncate then takes over. Utilities (min-w-*) still win over this. */
+  .grid > * {
+    min-width: 0;
+  }
+}

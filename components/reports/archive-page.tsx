@@ -129,7 +129,7 @@ export function ReportArchivePage() {
       ) : null}
 
       {items.length ? (
-        <div className="overflow-x-auto rounded-lg border border-white/10 bg-surface/90 shadow-panel">
+        <div className="relative overflow-x-auto rounded-lg border border-white/10 bg-surface/90 shadow-panel">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-white/10 text-left text-xs text-slate-500">

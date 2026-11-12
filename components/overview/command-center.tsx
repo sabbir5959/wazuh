@@ -246,7 +246,28 @@ function TriageQueue({ rows, loading, onSelect }: { rows: AlertRow[]; loading: b
           No critical or high alerts in this time range. Queue is clear.
         </div>
       ) : (
-        <div className="-mx-5 overflow-x-auto">
+        <>
+        {/* Phones: one card per alert instead of a sideways-scrolling table. */}
+        <ul className="-mx-4 divide-y divide-white/[0.06] sm:hidden">
+          {rows.map((row, index) => (
+            <li key={`${row.time}-${row.ruleId}-${row.agentId}-${index}`}>
+              <button type="button" onClick={() => onSelect(row)} className="block w-full px-4 py-3 text-left text-sm transition hover:bg-white/[0.04]">
+                <div className="flex items-center gap-2">
+                  <SeverityBadge severity={row.severity} />
+                  <span className="tabular-nums text-slate-500">{alertPriority(row).toFixed(1)}</span>
+                  <span className="ml-auto whitespace-nowrap text-slate-400" title={new Date(row.time).toLocaleString()}>{timeAgo(row.time)}</span>
+                </div>
+                <div className="mt-1.5 line-clamp-2 text-slate-200">{row.ruleDescription}</div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500">
+                  <span>Rule {row.ruleId} · level {row.severityLevel ?? 'N/A'}</span>
+                  <span className="text-slate-400">{row.agentName || row.agent}</span>
+                  {row.sourceIp ? <span className="font-mono text-slate-400">{row.sourceIp}</span> : null}
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="-mx-4 hidden overflow-x-auto sm:-mx-5 sm:block">
           <table className="min-w-full text-sm">
             <thead>
               <tr className="text-left text-sm text-slate-500">
@@ -275,6 +296,7 @@ function TriageQueue({ rows, loading, onSelect }: { rows: AlertRow[]; loading: b
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

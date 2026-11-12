@@ -315,7 +315,7 @@ function LookupBar({ value, onSubmit, loading }: { value: string; onSubmit: (val
 function IndicatorTable({ rows, onLookup, linkParams }: { rows: IpIndicator[]; onLookup: (ip: string) => void; linkParams: Record<string, string> }) {
   if (rows.length === 0) return <Empty message="No malicious or suspicious external IPs in the selected time range." />;
   return (
-    <div className="-mx-5 overflow-x-auto">
+    <div className="-mx-4 sm:-mx-5 overflow-x-auto">
       <table className="min-w-full text-sm">
         <thead>
           <tr className="text-left text-sm text-slate-500">
@@ -377,7 +377,7 @@ function MaliciousFiles({ rows, checks, onLookup, linkParams }: { rows: Maliciou
       : 'No VirusTotal results in this time range. Enable the Wazuh VirusTotal integration with FIM to scan changed files.'} />;
   }
   return (
-    <div className="-mx-5 overflow-x-auto">
+    <div className="-mx-4 sm:-mx-5 overflow-x-auto">
       <table className="min-w-full text-sm">
         <thead>
           <tr className="text-left text-sm text-slate-500">
