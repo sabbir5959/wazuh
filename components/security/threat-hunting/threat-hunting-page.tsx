@@ -14,7 +14,8 @@ import { useApi } from '@/components/soc/use-api';
 import { seriesPalette, useThemeMode } from '@/lib/chart-theme';
 import type { ThreatHuntingDashboard } from '@/lib/wazuh/threat-hunting';
 
-const INDEX = 'wazuh-alerts-*';
+// The alerts source; its index pattern is resolved server-side from the environment.
+const INDEX = 'alerts';
 const EVENT_COLUMNS = ['agent.name', 'rule.description', 'rule.level', 'rule.id'];
 
 // Sequential ramp for rule levels: one hue (orange), dim for low levels, strong for high.

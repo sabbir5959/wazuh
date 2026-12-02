@@ -1,0 +1,65 @@
+# Optional SSH tunnel to a Wazuh host whose ports are not reachable from this machine — for example
+# a VM where the Indexer listens on its own 127.0.0.1:9200 only.
+#
+# Enable it in .env (Compose reads COMPOSE_FILE from there, so no extra -f flags):
+#
+#   COMPOSE_FILE=compose.yaml:compose.tunnel.yaml
+#   WAZUH_SSH_TARGET=user@10.0.0.5          # the SSH login for that host
+#   WAZUH_SSH_REMOTE_HOST=127.0.0.1         # where the ports live as seen FROM that host
+#   WAZUH_INDEXER_REMOTE_PORT=9200
+#   WAZUH_MANAGER_REMOTE_PORT=55000
+#   SSH_PRIVATE_KEY_PATH=/home/you/.ssh/id_ed25519
+#   SSH_KNOWN_HOSTS_PATH=/home/you/.ssh/known_hosts
+#
+# While this file is active the app reaches the Indexer at https://wazuh-tunnel:9200 (set below, it
+# overrides .env.local). The Manager is NOT overridden: .env.local decides. Set
+# WAZUH_MANAGER_URL=https://wazuh-tunnel:55000 there if port 55000 needs the tunnel too, or leave the
+# real host URL if it is directly reachable.
+#
+# Reachable ports need no tunnel at all: drop COMPOSE_FILE from .env and the app connects straight to
+# the URLs in .env.local.
+
+services:
+  wazuh-tunnel:
+    build:
+      context: .
+      dockerfile: Dockerfile.ssh-tunnel
+    command:
+      - -N
+      - -T
+      - -o
+      - BatchMode=yes
+      - -o
+      - ExitOnForwardFailure=yes
+      - -o
+      - ServerAliveInterval=30
+      - -o
+      - ServerAliveCountMax=3
+      - -o
+      - StrictHostKeyChecking=yes
+      - -o
+      - UserKnownHostsFile=/run/ssh/known_hosts
+      - -i
+      - /run/ssh/private_key
+      - -L
+      - 0.0.0.0:9200:${WAZUH_SSH_REMOTE_HOST:-127.0.0.1}:${WAZUH_INDEXER_REMOTE_PORT:-9200}
+      - -L
+      - 0.0.0.0:55000:${WAZUH_SSH_REMOTE_HOST:-127.0.0.1}:${WAZUH_MANAGER_REMOTE_PORT:-55000}
+      - ${WAZUH_SSH_TARGET:?Set WAZUH_SSH_TARGET in .env, e.g. user@10.0.0.5}
+    volumes:
+      - ${SSH_PRIVATE_KEY_PATH:?Set SSH_PRIVATE_KEY_PATH in .env}:/run/ssh/private_key:ro
+      - ${SSH_KNOWN_HOSTS_PATH:?Set SSH_KNOWN_HOSTS_PATH in .env}:/run/ssh/known_hosts:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9200"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  app:
+    environment:
+      WAZUH_INDEXER_URL: https://wazuh-tunnel:9200
+    depends_on:
+      wazuh-tunnel:
+        condition: service_healthy

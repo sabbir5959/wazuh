@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { jsonOk } from '@/lib/wazuh/api-helpers';
-import { parseDiscoverQuery } from '@/lib/wazuh/discover';
+import { parseDiscoverQuery, resolveSourceIndex } from '@/lib/wazuh/discover';
 import { getInvestigation, getInvestigationLeads } from '@/lib/wazuh/investigation';
 import { parseEntity } from '@/lib/wazuh/investigation-entities';
 
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   if (requested && !entity) return jsonOk({ status: 'error', message: 'Invalid entity — check the type and value' }, 400);
 
   try {
-    const scoped = { ...query, index: 'wazuh-alerts-*' as const };
+    const scoped = { ...query, source: 'alerts' as const, index: resolveSourceIndex('alerts') };
     return jsonOk(entity ? await getInvestigation(scoped, entity) : await getInvestigationLeads(scoped));
   } catch (error) {
     const message = error instanceof Error ? error.message : '';

@@ -1,11 +1,26 @@
 import type { NextRequest } from 'next/server';
 import { requestIndexer } from './indexer-client';
+import { alertsIndex, archivesIndex } from './indices';
 import { isIsoDate, pickInterval } from './time-window';
 
 export { pickInterval };
 
-export const DISCOVER_INDICES = ['wazuh-alerts-*', 'wazuh-archives-*'] as const;
-export type DiscoverIndex = (typeof DISCOVER_INDICES)[number];
+// Pages and shareable URLs name a source ("alerts" / "archives"), never a real index pattern: the
+// pattern is server configuration (see ./indices) and the browser must not depend on it.
+export const DISCOVER_SOURCES = ['alerts', 'archives'] as const;
+export type DiscoverSource = (typeof DISCOVER_SOURCES)[number];
+
+export function resolveSourceIndex(source: DiscoverSource): string {
+  return source === 'archives' ? archivesIndex() : alertsIndex();
+}
+
+/** Reads the `index` URL param: a source alias, or a raw pattern from a link shared before aliases. */
+export function parseSource(raw: string | null | undefined): DiscoverSource {
+  const value = raw?.trim() ?? '';
+  if ((DISCOVER_SOURCES as readonly string[]).includes(value)) return value as DiscoverSource;
+  if (value && value === archivesIndex()) return 'archives';
+  return 'alerts';
+}
 
 export const TIME_FIELD = 'timestamp';
 const FIELD_PATTERN = /^[A-Za-z0-9_@.\-]{1,200}$/;
@@ -14,7 +29,9 @@ export const MAX_RESULT_WINDOW = 10_000;
 export type DiscoverFilter = { field: string; value: string; exclude: boolean };
 
 export type DiscoverQuery = {
-  index: DiscoverIndex;
+  source: DiscoverSource;
+  /** `source` resolved through the configured index patterns; server-side only. */
+  index: string;
   start: string;
   end: string;
   q: string;
@@ -29,7 +46,8 @@ export function isValidField(field: string) {
 
 export function parseDiscoverQuery(request: NextRequest): DiscoverQuery | null {
   const params = request.nextUrl.searchParams;
-  const index = (DISCOVER_INDICES as readonly string[]).includes(params.get('index') ?? '') ? (params.get('index') as DiscoverIndex) : 'wazuh-alerts-*';
+  const source = parseSource(params.get('index'));
+  const index = resolveSourceIndex(source);
   const start = params.get('start');
   const end = params.get('end');
   if (!isIsoDate(start) || !isIsoDate(end) || Date.parse(start) > Date.parse(end)) return null;
@@ -43,7 +61,7 @@ export function parseDiscoverQuery(request: NextRequest): DiscoverQuery | null {
     if (split > 0 && isValidField(field)) filters.push({ field, value: body.slice(split + 1), exclude });
   }
 
-  return { index, start, end, q: (params.get('q') ?? '').trim(), filters };
+  return { source, index, start, end, q: (params.get('q') ?? '').trim(), filters };
 }
 
 export function buildDiscoverQuery(query: DiscoverQuery) {
@@ -107,7 +125,7 @@ export type DiscoverField = { name: string; type: string; aggregatable: boolean;
 
 const fieldCache = new Map<string, { at: number; fields: DiscoverField[] }>();
 
-export async function getDiscoverFields(index: DiscoverIndex): Promise<DiscoverField[]> {
+export async function getDiscoverFields(index: string): Promise<DiscoverField[]> {
   const cached = fieldCache.get(index);
   if (cached && Date.now() - cached.at < 5 * 60_000) return cached.fields;
 

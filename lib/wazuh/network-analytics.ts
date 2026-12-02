@@ -7,6 +7,7 @@ import { severityLabelFromLevel } from './severity';
 import { lookupIps } from './geoip';
 import type { Anonymizer } from './anonymizer';
 
+import { alertsSearchPath } from './indices';
 export type NetworkFilters = AlertFilters & { port?: string; action?: string };
 
 type Bucket = {
@@ -167,8 +168,8 @@ function stripLevel({ maxLevel: _maxLevel, ...row }: NetworkSourceRow & { maxLev
 export async function getNetworkData(filters: NetworkFilters, pageSize: number): Promise<{ summary: NetworkSummary; items: AlertRow[] }> {
   const query = networkQuery(filters);
   const [aggResponse, eventsResponse] = await Promise.all([
-    requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', { size: 0, track_total_hits: true, query, aggs: buildAggregations(filters) }),
-    requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+    requestIndexer<SearchResponse>(alertsSearchPath(), { size: 0, track_total_hits: true, query, aggs: buildAggregations(filters) }),
+    requestIndexer<SearchResponse>(alertsSearchPath(), {
       size: pageSize,
       query,
       sort: [{ timestamp: { order: 'desc', unmapped_type: 'date' } }],
@@ -266,7 +267,7 @@ const ANONYMIZER_LABELS: Record<Anonymizer, string> = { tor: 'Tor exit node', vp
 
 // Geo data is not stored in the alerts, so the top source IPs are geolocated here and grouped in memory.
 export async function getSourceGeography(filters: NetworkFilters): Promise<SourceGeography> {
-  const response = await requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+  const response = await requestIndexer<SearchResponse>(alertsSearchPath(), {
     size: 0,
     query: networkQuery(filters),
     aggs: perField('src', SOURCE_IP_FIELDS, (field) => ({ terms: { field, size: GEO_SOURCE_LIMIT }, aggs: { denied: { filter: DENY_CLAUSE } } }))

@@ -21,7 +21,8 @@ import { timeAgo } from '@/lib/wazuh/priority';
 import { severityLabelFromLevel } from '@/lib/wazuh/severity';
 import type { SeverityLabel } from '@/lib/wazuh/types';
 
-const INDEX = 'wazuh-alerts-*';
+// The alerts source; its index pattern is resolved server-side from the environment.
+const INDEX = 'alerts';
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 const ENTITY_KEYS = Object.keys(ENTITY_TYPES) as EntityType[];
 

@@ -5,6 +5,7 @@ import type { AgentAlertCount, AlertRow, AlertTrendPoint, SeverityBucket, TopAge
 import { severityLabelFromLevel } from './severity';
 import { buildBasicAuthHeader, requestJson } from './http-client';
 
+import { alertsSearchPath } from './indices';
 function getIndexerConfig() {
   const baseUrl = process.env.WAZUH_INDEXER_URL?.trim();
   const username = process.env.WAZUH_INDEXER_USERNAME?.trim();
@@ -65,7 +66,7 @@ export async function searchAlerts(filters: AlertFilters, page: number, pageSize
   }
 
   const payload = await requestIndexer<{ hits?: { total?: { value?: number } | number; hits?: Array<{ _source?: Record<string, unknown> }> } }>(
-    '/wazuh-alerts-*/_search',
+    alertsSearchPath(),
     buildAlertsSearchBody(filters, page, pageSize)
   );
 
@@ -117,7 +118,7 @@ export async function getAlertAnalytics(filters: AlertFilters): Promise<{
       top_agents?: { buckets?: Array<{ key?: string; doc_count?: number; first_seen?: { value_as_string?: string | null }; last_seen?: { value_as_string?: string | null }; rule_count?: { value?: number }; max_level?: { value?: number } }> };
       top_users?: { buckets?: Array<{ key?: string; doc_count?: number; first_seen?: { value_as_string?: string | null }; last_seen?: { value_as_string?: string | null }; agent_count?: { value?: number }; rule_count?: { value?: number }; max_level?: { value?: number } }> };
     };
-  }>('/wazuh-alerts-*/_search', buildAlertAggregationQuery(filters));
+  }>(alertsSearchPath(), buildAlertAggregationQuery(filters));
 
   const totalAlerts = typeof payload.hits?.total === 'number' ? payload.hits.total : payload.hits?.total?.value ?? 0;
   const alertTrend = (payload.aggregations?.alert_trend?.buckets ?? []).map((bucket) => ({
@@ -203,7 +204,7 @@ export async function getTopSourceIps(filters: AlertFilters): Promise<TopSourceI
     aggregations?: {
       [name: string]: { buckets?: Array<{ key?: string; doc_count?: number; max_level?: { value?: number }; first_seen?: { value_as_string?: string | null }; last_seen?: { value_as_string?: string | null }; rule_count?: { value?: number }; destination_ip_count?: { value?: number } }> } | undefined;
     };
-  }>('/wazuh-alerts-*/_search', buildTopSourceIpQuery(filters));
+  }>(alertsSearchPath(), buildTopSourceIpQuery(filters));
 
   const merged = new Map<string, { count: number; severity: number; firstSeen?: string | null; lastSeen?: string | null; ruleCount: number; destinationIpCount: number }>();
 
@@ -254,7 +255,7 @@ export async function getTopRules(filters: AlertFilters): Promise<TopRuleRow[]> 
       top_rules_rule_id_plain?: { buckets?: Array<{ key?: string; doc_count?: number; max_level?: { value?: number }; first_seen?: { value_as_string?: string | null }; last_seen?: { value_as_string?: string | null }; description?: { hits?: { hits?: Array<{ _source?: { rule?: { description?: string } } }> } } }> };
       top_rules_data_rule_id_plain?: { buckets?: Array<{ key?: string; doc_count?: number; max_level?: { value?: number }; first_seen?: { value_as_string?: string | null }; last_seen?: { value_as_string?: string | null }; description?: { hits?: { hits?: Array<{ _source?: { rule?: { description?: string } } }> } } }> };
     };
-  }>('/wazuh-alerts-*/_search', buildTopRulesQuery(filters));
+  }>(alertsSearchPath(), buildTopRulesQuery(filters));
 
   const merged = new Map<string, { count: number; severity: number; description: string; firstSeen?: string | null; lastSeen?: string | null }>();
 
@@ -301,7 +302,7 @@ export async function getAgentAlertCounts(filters: AlertFilters): Promise<AgentA
     aggregations?: {
       agents?: { buckets?: Array<{ key?: string; doc_count?: number; critical?: { doc_count?: number }; high?: { doc_count?: number }; last_alert?: { value_as_string?: string | null } }> };
     };
-  }>('/wazuh-alerts-*/_search', {
+  }>(alertsSearchPath(), {
     size: 0,
     query: buildAlertQuery(filters).query,
     aggs: {

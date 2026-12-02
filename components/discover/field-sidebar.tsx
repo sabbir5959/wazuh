@@ -104,10 +104,10 @@ function FieldRow({ field, selected, open, onOpen, onToggle, rangeQuery, onFilte
   );
 }
 
-export function FieldSidebar({ index, indices, onIndexChange, fields, loading, columns, onToggleColumn, rangeQuery, onFilter }: {
-  index: string;
-  indices: readonly string[];
-  onIndexChange: (index: string) => void;
+export function FieldSidebar({ source, sources, onSourceChange, fields, loading, columns, onToggleColumn, rangeQuery, onFilter }: {
+  source: string;
+  sources: readonly { value: string; label: string }[];
+  onSourceChange: (source: string) => void;
   fields: DiscoverField[];
   loading: boolean;
   columns: string[];
@@ -152,8 +152,8 @@ export function FieldSidebar({ index, indices, onIndexChange, fields, loading, c
   return (
     <aside className="flex min-h-0 flex-col rounded-lg border border-white/10 bg-surface/90 shadow-panel lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)]">
       <div className="space-y-2 border-b border-white/10 p-3">
-        <select value={index} onChange={(event) => onIndexChange(event.target.value)} className="w-full rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-medium text-white" aria-label="Index pattern">
-          {indices.map((item) => <option key={item} value={item}>{item}</option>)}
+        <select value={source} onChange={(event) => onSourceChange(event.target.value)} className="w-full rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-medium text-white" aria-label="Log source">
+          {sources.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select>
         <div className="flex gap-2">
           <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-2.5">

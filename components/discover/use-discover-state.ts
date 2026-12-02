@@ -5,7 +5,14 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { isValidDateExpression, resolveBounds, type TimeBounds } from '@/lib/discover/date-math';
 import type { RefreshSetting } from './time-picker';
 
-export const DISCOVER_INDICES = ['wazuh-alerts-*', 'wazuh-archives-*'] as const;
+// The URL and every API call name a source, not an index pattern: the real patterns are server
+// configuration (WAZUH_ALERTS_INDEX / WAZUH_ARCHIVES_INDEX), so pointing the dashboard at another
+// Wazuh never needs a rebuild of the browser bundle.
+export const DISCOVER_SOURCES = [
+  { value: 'alerts', label: 'Alerts' },
+  { value: 'archives', label: 'Archives' }
+] as const;
+const SOURCE_VALUES: readonly string[] = DISCOVER_SOURCES.map((source) => source.value);
 export const DEFAULT_RANGE: TimeBounds = { from: 'now-24h', to: 'now' };
 export const INTERVAL_OPTIONS = [
   { value: 'auto', label: 'Auto' },
@@ -47,7 +54,7 @@ export function useDiscoverState({ defaultColumns = [] as string[], fixedIndex, 
   const from = params.get('from') ?? DEFAULT_RANGE.from;
   const to = params.get('to') ?? DEFAULT_RANGE.to;
   const range: TimeBounds = isValidDateExpression(from) && isValidDateExpression(to) ? { from, to } : DEFAULT_RANGE;
-  const index = fixedIndex ?? ((DISCOVER_INDICES as readonly string[]).includes(params.get('index') ?? '') ? params.get('index')! : DISCOVER_INDICES[0]);
+  const index = fixedIndex ?? (SOURCE_VALUES.includes(params.get('index') ?? '') ? params.get('index')! : DISCOVER_SOURCES[0].value);
   const q = params.get('q') ?? '';
   const interval = INTERVAL_OPTIONS.some((option) => option.value === params.get('interval')) ? params.get('interval')! : 'auto';
   const order: 'asc' | 'desc' = params.get('order') === 'asc' ? 'asc' : 'desc';

@@ -5,6 +5,7 @@ import { SOURCE_IP_FIELDS, parseEntity, type Entity } from './investigation-enti
 import { severityLabelFromLevel } from './severity';
 import { rangeClause, type TimeWindow } from './time-window';
 
+import { alertsSearchPath } from './indices';
 // Groups high-severity alerts by agent and source IP into incident candidates. A candidate needs one
 // critical alert, or enough high alerts that it is unlikely to be a one-off.
 const HIGH_LEVEL = 8;
@@ -116,7 +117,7 @@ function describe(candidate: Candidate): Pick<IncidentSuggestion, 'title' | 'rea
 }
 
 export async function getIncidentSuggestions(window: TimeWindow, incidents: Incident[]) {
-  const response = await requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+  const response = await requestIndexer<SearchResponse>(alertsSearchPath(), {
     size: 0,
     query: {
       bool: {

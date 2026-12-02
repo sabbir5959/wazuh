@@ -6,9 +6,11 @@
 /out/
 /build/
 
-# Local environment and secrets
+# Local environment and secrets (the committed templates are the exceptions)
 .env
 .env.*
+!.env.example
+!.env.local.example
 
 # Logs
 npm-debug.log*

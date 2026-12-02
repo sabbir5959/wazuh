@@ -4,6 +4,7 @@ import { DENY_CLAUSE } from './network-analytics';
 import { DESTINATION_IP_FIELDS, SOURCE_IP_FIELDS } from './query-builder';
 import { histogramFor, windowOrDefault, type TimeWindow } from './time-window';
 
+import { alertsSearchPath } from './indices';
 // Per-rule statistics for the Rules and Noise Analysis pages. One indexer query covers the selected
 // window plus an equally long window right before it, so every rule gets a "change vs previous" figure.
 
@@ -65,7 +66,7 @@ export async function getRuleStats(window: Partial<TimeWindow>): Promise<RuleSta
   const histogram = histogramFor({ start, end }, 'timestamp');
   const range = (gte: string, lt: string) => ({ range: { timestamp: { gte, lt, format: 'strict_date_optional_time' } } });
 
-  const response = await requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+  const response = await requestIndexer<SearchResponse>(alertsSearchPath(), {
     size: 0,
     query: { bool: { filter: [{ range: { timestamp: { gte: prevStart, lte: end, format: 'strict_date_optional_time' } } }] } },
     aggs: {
@@ -180,7 +181,7 @@ export async function getRuleDetail(ruleId: string, window: Partial<TimeWindow>)
   const histogram = histogramFor({ start, end }, 'timestamp');
   const terms = (field: string, size: number) => ({ terms: { field, size } });
   const [response, definitions] = await Promise.all([
-    requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+    requestIndexer<SearchResponse>(alertsSearchPath(), {
       size: 5,
       track_total_hits: true,
       sort: [{ timestamp: { order: 'desc' } }],
@@ -345,7 +346,7 @@ export async function getNoiseReport(window: Partial<TimeWindow>): Promise<Noise
   const [definitions, pathResponse] = await Promise.all([
     getRuleDefinitions(ids).catch(() => ({} as Record<string, RuleDefinition | null>)),
     syscheckIds.length
-      ? requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+      ? requestIndexer<SearchResponse>(alertsSearchPath(), {
         size: 0,
         query: { bool: { filter: [{ range: { timestamp: { gte: stats.window.start, lte: stats.window.end, format: 'strict_date_optional_time' } } }, { terms: { 'rule.id': syscheckIds } }] } },
         aggs: { rules: { terms: { field: 'rule.id', size: syscheckIds.length }, aggs: { paths: { terms: { field: 'syscheck.path', size: 5 } } } } }

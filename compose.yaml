@@ -1,39 +1,15 @@
-services:
-  indexer-tunnel:
-    build:
-      context: .
-      dockerfile: Dockerfile.ssh-tunnel
-    command:
-      - -N
-      - -T
-      - -o
-      - BatchMode=yes
-      - -o
-      - ExitOnForwardFailure=yes
-      - -o
-      - ServerAliveInterval=30
-      - -o
-      - ServerAliveCountMax=3
-      - -o
-      - StrictHostKeyChecking=yes
-      - -o
-      - UserKnownHostsFile=/run/ssh/known_hosts
-      - -i
-      - /run/ssh/private_key
-      - -L
-      - 0.0.0.0:9200:127.0.0.1:9200
-      - tsl@172.17.106.6
-    volumes:
-      - ${SSH_PRIVATE_KEY_PATH:?Set SSH_PRIVATE_KEY_PATH in .env}:/run/ssh/private_key:ro
-      - ${SSH_KNOWN_HOSTS_PATH:?Set SSH_KNOWN_HOSTS_PATH in .env}:/run/ssh/known_hosts:ro
-    healthcheck:
-      test: ["CMD-SHELL", "nc -z 127.0.0.1 9200"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-      start_period: 5s
-    restart: unless-stopped
+# The dashboard, plus the GeoIP database updater. Nothing here names a Wazuh host: the app reads its
+# endpoints and credentials from .env.local (WAZUH_INDEXER_URL, WAZUH_MANAGER_URL, …), so pointing it
+# at a different Wazuh is an .env.local change and a restart.
+#
+# If that Wazuh's ports are not reachable from this machine (a VM that binds them to its own
+# 127.0.0.1), add the SSH tunnel sidecar by setting this in .env:
+#
+#   COMPOSE_FILE=compose.yaml:compose.tunnel.yaml
+#
+# See compose.tunnel.yaml for the tunnel's own settings.
 
+services:
   # Downloads MaxMind GeoLite2 City + ASN databases and refreshes them every 72 hours.
   geoipupdate:
     image: ghcr.io/maxmind/geoipupdate:v7.1.1
@@ -56,7 +32,6 @@ services:
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: 0.0.0.0
-      WAZUH_INDEXER_URL: https://indexer-tunnel:9200
       GEOIP_DB_DIR: /usr/share/GeoIP
       INCIDENTS_DATA_DIR: /app/data
     volumes:
@@ -64,9 +39,6 @@ services:
       - incidents:/app/data
     ports:
       - "3000:3000"
-    depends_on:
-      indexer-tunnel:
-        condition: service_healthy
     restart: unless-stopped
 
 volumes:

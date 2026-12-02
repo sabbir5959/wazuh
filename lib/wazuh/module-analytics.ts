@@ -5,6 +5,7 @@ import { requestIndexer } from './indexer-client';
 import { severityLabelFromLevel } from './severity';
 import { histogramFor, rangeClause } from './time-window';
 
+import { alertsSearchPath, vulnerabilitiesSearchPath } from './indices';
 type SearchHit = { _source?: Record<string, unknown> };
 
 type SearchResponse = {
@@ -232,7 +233,7 @@ function moduleTermsClause(field: string, value: string) {
 }
 
 async function runSearch(body: Record<string, unknown>) {
-  return requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', body);
+  return requestIndexer<SearchResponse>(alertsSearchPath(), body);
 }
 
 export async function getFimModuleData({ filters, page, pageSize }: ModuleQueryContext): Promise<ModulePageResult<AlertRow, any>> {
@@ -413,7 +414,7 @@ export async function getVulnerabilityModuleData({ filters, page, pageSize }: Mo
     low: { filter: { term: { 'vulnerability.severity': 'Low' } } }
   };
 
-  const response = await requestIndexer<SearchResponse>('/wazuh-states-vulnerabilities-*/_search', {
+  const response = await requestIndexer<SearchResponse>(vulnerabilitiesSearchPath(), {
     track_total_hits: true,
     from: (page - 1) * pageSize,
     size: pageSize,

@@ -2,6 +2,7 @@ import { requestIndexer } from './indexer-client';
 import { appendLog, readStore, withStore, type NotificationSettings } from './notification-settings';
 import { getPlatformSettings } from './platform-settings';
 
+import { alertsSearchPath } from './indices';
 // Background job that pushes critical Wazuh alerts to Discord. Started once per server process from
 // instrumentation.ts. Each run checks the alerts indexed since the previous run, groups them by
 // rule + agent, and sends one Discord embed per group, at most once per cooldown per group.
@@ -34,7 +35,7 @@ export type AlertGroup = {
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : typeof value === 'string' ? [value] : []);
 
 export async function fetchAlertGroups(start: string, end: string, minLevel: number, mutedRules: string[]): Promise<AlertGroup[]> {
-  const response = await requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+  const response = await requestIndexer<SearchResponse>(alertsSearchPath(), {
     size: 0,
     query: {
       bool: {

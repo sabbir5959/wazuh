@@ -8,6 +8,7 @@ import { normalizeFilters, SOURCE_IP_FIELDS } from './query-builder';
 import { getNoiseReport } from './rule-analytics';
 import { histogramFor, windowOrDefault, type TimeWindow } from './time-window';
 
+import { alertsSearchPath } from './indices';
 // SOC report for a period: one indexer query for the alert picture plus incidents, agents,
 // vulnerabilities and noise. Every part is loaded independently, so one failing source only
 // blanks its own section.
@@ -114,7 +115,7 @@ async function alertSection(start: string, end: string, prevStart: string): Prom
     SOURCE_IP_FIELDS.map((field, index) => [`src_${index}`, { terms: { field, size: 15 }, aggs: { level: { max: { field: 'rule.level' } }, blocked: { filter: DENY_CLAUSE } } }])
   );
 
-  const response = await requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+  const response = await requestIndexer<SearchResponse>(alertsSearchPath(), {
     size: 0,
     query: { bool: { filter: [{ range: { timestamp: { gte: prevStart, lte: end, format: 'strict_date_optional_time' } } }] } },
     aggs: {

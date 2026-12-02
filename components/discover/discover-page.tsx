@@ -8,7 +8,7 @@ import type { DiscoverField } from '@/lib/wazuh/discover';
 import { FieldSidebar } from './field-sidebar';
 import { QueryBar } from './query-bar';
 import { ResultsPanel } from './results-panel';
-import { DEFAULT_RANGE, DISCOVER_INDICES, useDiscoverState } from './use-discover-state';
+import { DEFAULT_RANGE, DISCOVER_SOURCES, useDiscoverState } from './use-discover-state';
 
 export function useIndexFields(index: string) {
   const fieldsApi = useApi<{ fields: DiscoverField[] }>(`/api/discover/fields?index=${encodeURIComponent(index)}`, 0);
@@ -63,9 +63,9 @@ export function DiscoverPage() {
       <div className={`grid gap-4 ${fieldsHidden ? '' : 'lg:grid-cols-[300px_minmax(0,1fr)]'}`}>
         {fieldsHidden ? null : (
           <FieldSidebar
-            index={state.index}
-            indices={DISCOVER_INDICES}
-            onIndexChange={(index) => state.update({ index, columns: [], filters: [] })}
+            source={state.index}
+            sources={DISCOVER_SOURCES}
+            onSourceChange={(index) => state.update({ index, columns: [], filters: [] })}
             fields={fields}
             loading={fieldsLoading}
             columns={state.columns}

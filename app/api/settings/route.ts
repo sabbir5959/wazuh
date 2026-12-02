@@ -10,6 +10,7 @@ import { readStore as readNotificationStore } from '@/lib/wazuh/notification-set
 import { PlatformSettingsError, readPlatformStore, saveGeneralSettings } from '@/lib/wazuh/platform-settings';
 import packageJson from '@/package.json';
 
+import { alertsSearchPath } from '@/lib/wazuh/indices';
 export const dynamic = 'force-dynamic';
 
 type Check = { status: 'ok' | 'warn' | 'error' | 'off'; detail: string };
@@ -27,7 +28,7 @@ async function indexerHealth(): Promise<Check & { lastAlert: string | null; node
   try {
     const [health, latest] = await Promise.all([
       requestIndexer<{ status?: string; number_of_nodes?: number; cluster_name?: string }>('/_cluster/health'),
-      requestIndexer<{ aggregations?: { last?: { value_as_string?: string } } }>('/wazuh-alerts-*/_search', { size: 0, aggs: { last: { max: { field: 'timestamp' } } } })
+      requestIndexer<{ aggregations?: { last?: { value_as_string?: string } } }>(alertsSearchPath(), { size: 0, aggs: { last: { max: { field: 'timestamp' } } } })
     ]);
     const lastAlert = latest.aggregations?.last?.value_as_string ?? null;
     const stale = lastAlert ? Date.now() - Date.parse(lastAlert) > 15 * 60_000 : true;

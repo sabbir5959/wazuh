@@ -4,6 +4,7 @@ import { listIncidents } from './incident-store';
 import { isClosedStatus } from './incident-types';
 import { SOURCE_IP_FIELDS } from './query-builder';
 
+import { alertsSearchPath } from './indices';
 // Critical-activity report for escalating to a senior analyst / manager. Groups the high-level
 // alerts of a period by rule with who/where/when, keeps the raw events as evidence, and lists the
 // open high/critical incidents. The analyst adds a summary and recommendation before saving it.
@@ -87,7 +88,7 @@ export async function getEscalationData(start: string, end: string, minLevel: nu
   ];
   if (ruleIds?.length) filter.push({ terms: { 'rule.id': ruleIds } });
 
-  const response = await requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+  const response = await requestIndexer<SearchResponse>(alertsSearchPath(), {
     size: MAX_EVENTS,
     sort: [{ 'rule.level': { order: 'desc' } }, { timestamp: { order: 'desc' } }],
     track_total_hits: true,

@@ -188,7 +188,7 @@ export function VulnerabilitiesPage() {
       ) : null}
 
       {loading && !state ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading vulnerability inventory from Wazuh Indexer…</div> : null}
-      {unavailable ? <EmptyState title="Wazuh Indexer unavailable" description={state?.message ?? 'The vulnerability state query failed.'} action={<div className="text-sm text-slate-500">Checked source: `wazuh-states-vulnerabilities-*`.</div>} /> : null}
+      {unavailable ? <EmptyState title="Wazuh Indexer unavailable" description={state?.message ?? 'The vulnerability state query failed.'} action={<div className="text-sm text-slate-500">Checked the configured vulnerability state index.</div>} /> : null}
       {noData ? <EmptyState title={activeFilters.length ? 'No vulnerabilities match these filters' : 'No vulnerability data'} description={activeFilters.length ? 'Try removing a filter above.' : 'The Wazuh vulnerability detector has not reported any open CVEs. Check that the vulnerability detection module is enabled on the manager.'} /> : null}
 
       {summary?.available && !unavailable ? (

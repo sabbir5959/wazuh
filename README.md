@@ -8,7 +8,7 @@ The application is built with the Next.js App Router, React, TypeScript, Tailwin
 
 - **Command Center** — alert and severity KPIs, alert volume, agent health, a ranked critical/high triage queue, top source IPs and rules, and detection-module counts. The overview also reports Manager and Indexer connectivity and flags stale alert ingestion.
 - **Alerts** — paginated Wazuh alerts with time range, severity, agent, host, rule, product, and source IP filters. Selecting an event opens its normalized fields and raw event.
-- **All Logs / Discover** — search `wazuh-alerts-*` or `wazuh-archives-*` with Lucene query syntax, time and include/exclude filters, field discovery, configurable columns, a time histogram, document inspection, and CSV export. Search state is held in the URL for sharing.
+- **All Logs / Discover** — search the alerts or archives index with Lucene query syntax, time and include/exclude filters, field discovery, configurable columns, a time histogram, document inspection, and CSV export. Search state is held in the URL for sharing.
 - **Threat Hunting** — dashboard views for alert-level trends, MITRE techniques, authentication failures/successes, and top agents, plus a Discover-style events view.
 - **Agents** — agent inventory and status counts, OS/group/version breakdowns, alert counts, sorting and filtering, agent details, and a deployment drawer that generates install/start commands for Linux, Windows, and macOS. It does not install agents itself.
 - **Network Analysis** — source/destination IPs, allowed and blocked traffic, protocols, ports, possible port scanners, countries, firewall rules, conversations, and recent events, with filters that can be shared in the URL.
@@ -42,13 +42,21 @@ Browser pages call local Next.js API routes. Those server-side routes call the W
 The main server-side integration code lives in `lib/wazuh/`:
 
 - `manager-client.ts` authenticates to the Manager, caches its bearer token briefly, maps agent and cluster data, and reads agent deployment settings.
-- `indexer-client.ts` queries `wazuh-alerts-*` for alert tables, KPIs, trends, and top entities.
+- `indexer-client.ts` queries the alerts index for alert tables, KPIs, trends, and top entities.
+- `indices.ts` resolves which indices to read (`wazuh-alerts-*` and friends by default, overridable per environment). Pages and shareable URLs name a source — `alerts` or `archives` — and the server turns that into the configured pattern, so index names never reach the browser.
 - `module-analytics.ts`, `malware-analytics.ts`, `network-analytics.ts`, `discover.ts`, and `threat-hunting.ts` build module-specific Indexer queries and map results for the UI.
 - `query-builder.ts`, `param-parsers.ts`, `module-parsers.ts`, `field-mapping.ts`, and `alert-transform.ts` normalize filters, Wazuh field differences, and event records.
 
 The local API routes are under `app/api/`: `/api/health`, `/api/alerts`, `/api/stats`, `/api/top-source-ips`, `/api/top-rules`, `/api/agents`, `/api/agents/alerts`, `/api/agents/deploy`, `/api/cluster`, `/api/discover`, `/api/discover/fields`, `/api/discover/field-values`, `/api/threat-hunting`, `/api/network`, `/api/fim`, `/api/malware`, `/api/mitre`, and `/api/vulnerabilities` (with module event routes where applicable). They return UI-friendly connected, demo, or error states.
 
 ## Configuration
+
+Two files, both ignored by Git. `.env.local.example` and `.env.example` are committed templates — copy them and fill in your values.
+
+| File | Read by | Holds |
+| --- | --- | --- |
+| `.env.local` | the app | Wazuh endpoints and credentials, index names, integrations |
+| `.env` | Docker Compose | tunnel on/off, SSH tunnel target and key paths, MaxMind keys |
 
 Create `.env.local` in the project root and set the Wazuh endpoints and credentials:
 
@@ -70,8 +78,26 @@ Optional settings:
 | `WAZUH_INDEXER_SERVER_NAME` | TLS server name for the Indexer endpoint |
 | `WAZUH_TLS_SERVER_NAME` | Shared fallback TLS server name |
 | `WAZUH_AGENT_ENROLL_ADDRESS` | Address shown in generated agent-install commands; defaults to the Manager URL hostname |
+| `WAZUH_ALERTS_INDEX` | Alerts index pattern; defaults to `wazuh-alerts-*` |
+| `WAZUH_ARCHIVES_INDEX` | Archives index pattern; defaults to `wazuh-archives-*` |
+| `WAZUH_VULNERABILITIES_INDEX` | Vulnerability state index; defaults to `wazuh-states-vulnerabilities-*` (Wazuh 4.8+) |
+| `INCIDENTS_DATA_DIR` | Where incidents, reports, settings and accounts are stored; defaults to `./data` |
 
 The app can start without credentials and reports a `Demo / Not Connected` state. Wazuh field names vary between integrations; adjust product/vendor mappings in `lib/wazuh/field-mapping.ts` and query fields in `lib/wazuh/query-builder.ts` for your deployment.
+
+### Pointing the dashboard at another Wazuh
+
+No Wazuh host is hardcoded: endpoints, credentials and index names all come from the environment, so switching is an env change and a restart — no code edit, no rebuild of the browser bundle.
+
+1. Check what is reachable from this machine. `nc -zv HOST 9200` and `nc -zv HOST 55000`: if both answer, no tunnel is needed.
+2. Set `WAZUH_MANAGER_URL`, `WAZUH_API_USERNAME`, `WAZUH_API_PASSWORD`, `WAZUH_INDEXER_URL`, `WAZUH_INDEXER_USERNAME` and `WAZUH_INDEXER_PASSWORD` in `.env.local`.
+3. Only if a port is not reachable, enable the tunnel — see [Run with Docker](#run-with-docker).
+4. Only if that deployment renames its indices, set `WAZUH_ALERTS_INDEX` and friends.
+5. Restart: `docker compose up -d --build`, or restart `npm run dev`.
+
+Give a second environment its own `INCIDENTS_DATA_DIR` (or its own `COMPOSE_PROJECT_NAME` under Compose). Incidents, investigations, the report archive and dashboard accounts reference the alerts of one deployment, so sharing a data directory between two Wazuh instances mixes records that no longer resolve.
+
+What still needs a real Wazuh Manager: Agents, agent deployment, Response Actions, the rule tester, cluster health and manager status. Pages that read the Indexer only — Discover, Alerts, Threat Hunting, MITRE, Network, Malware, FIM, Vulnerabilities, Reports — work against any Wazuh index set the credentials can read. A non-Wazuh log store with different field names would need more than configuration: the aggregations in `lib/wazuh/*-analytics.ts` and the severity scale in `lib/wazuh/severity.ts` assume Wazuh's schema (`rule.level` 0–15, `rule.groups`, `rule.mitre.*`).
 
 **TLS note:** the custom HTTPS client in `lib/wazuh/http-client.ts` currently disables certificate verification. Review this before exposing the application outside a trusted network.
 
@@ -94,35 +120,55 @@ npm run lint
 
 ## Run with Docker
 
-Docker Compose builds the production Next.js standalone output and runs it as a non-root user. It also starts an SSH tunnel sidecar for the Wazuh Indexer at `172.17.106.6:9200`, so you do not need to open a separate tunnel terminal. The app reaches the Indexer through that sidecar. Wazuh API settings from `.env.local` are passed to the app at runtime; secrets and SSH keys are excluded from Git and the Docker build context.
+Docker Compose builds the production Next.js standalone output and runs it as a non-root user. `compose.yaml` names no Wazuh host: the app takes its endpoints and credentials from `.env.local` at runtime. Secrets and SSH keys are excluded from Git and the Docker build context.
 
 ```bash
-# .env.local must contain your Wazuh endpoints and credentials (see Configuration).
-# .env must contain the absolute paths to your SSH private key and known_hosts file:
-#   SSH_PRIVATE_KEY_PATH=/home/your-user/.ssh/id_ed25519
-#   SSH_KNOWN_HOSTS_PATH=/home/your-user/.ssh/known_hosts
-#   MAXMIND_ACCOUNT_ID=123456
-#   MAXMIND_LICENSE_KEY=your-license-key
+# .env.local: Wazuh endpoints and credentials (see Configuration).
+# .env: Compose settings — tunnel on/off, SSH key paths, MaxMind keys (see .env.example).
 docker compose up --build -d
 ```
 
-The tunnel uses SSH key authentication so Compose can run detached without an interactive password prompt. If you currently authenticate with a password, configure a key once. On your computer, create a key if needed and install its public key on the Wazuh host:
+Open <http://localhost:3000>.
+
+### Optional SSH tunnel
+
+`compose.tunnel.yaml` adds a tunnel sidecar for a Wazuh host whose ports are not reachable from this machine — a VM where the Indexer listens on its own `127.0.0.1:9200` only. Enable it in `.env`, where Compose reads `COMPOSE_FILE`, so no `-f` flags are needed:
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.tunnel.yaml
+WAZUH_SSH_TARGET=user@10.0.0.5
+WAZUH_SSH_REMOTE_HOST=127.0.0.1
+WAZUH_INDEXER_REMOTE_PORT=9200
+WAZUH_MANAGER_REMOTE_PORT=55000
+SSH_PRIVATE_KEY_PATH=/home/your-user/.ssh/id_ed25519
+SSH_KNOWN_HOSTS_PATH=/home/your-user/.ssh/known_hosts
+```
+
+The sidecar forwards both ports. While it is active the app reads the Indexer at `https://wazuh-tunnel:9200` (set in `compose.tunnel.yaml`, it overrides `.env.local`). The Manager is not overridden: keep the real host URL in `.env.local` if port 55000 is directly reachable, or set `WAZUH_MANAGER_URL=https://wazuh-tunnel:55000` if it needs the tunnel too. Comment `COMPOSE_FILE` out when no tunnel is needed — then the app connects straight to the URLs in `.env.local`.
+
+For `npm run dev` there is no sidecar; open the tunnel yourself and point `.env.local` at it:
+
+```bash
+ssh -N -L 9200:127.0.0.1:9200 user@10.0.0.5   # then WAZUH_INDEXER_URL=https://127.0.0.1:9200
+```
+
+The tunnel uses SSH key authentication so Compose can run detached without an interactive password prompt. If you authenticate with a password, configure a key once per Wazuh host — create a key if needed and install its public key there:
 
 ```bash
 ssh-keygen -t ed25519
-ssh-copy-id -i ~/.ssh/id_ed25519.pub tsl@172.17.106.6
+ssh-copy-id -i ~/.ssh/id_ed25519.pub user@10.0.0.5
 ```
 
-The `ssh-copy-id` step asks for your SSH password once. Confirm the host key through your normal trusted process before accepting it. For this detached setup, use a dedicated key with an empty passphrase (press Enter at both passphrase prompts); keep the file readable only by your user (`chmod 600 ~/.ssh/id_ed25519`). Then set `SSH_PRIVATE_KEY_PATH` and `SSH_KNOWN_HOSTS_PATH` in `.env` to the absolute paths of the private key and trusted `known_hosts` file. The key file is mounted read-only into the tunnel container. The remote host must be reachable from Docker and have the Indexer listening on its own `127.0.0.1:9200`.
+The `ssh-copy-id` step asks for your SSH password once. Confirm the host key through your normal trusted process before accepting it, and make sure the host key ends up in the `known_hosts` file named by `SSH_KNOWN_HOSTS_PATH` — the sidecar runs with `StrictHostKeyChecking=yes` and will not prompt. For this detached setup use a dedicated key with an empty passphrase (press Enter at both passphrase prompts); keep the file readable only by your user (`chmod 600 ~/.ssh/id_ed25519`). The key is mounted read-only into the tunnel container.
 
-Open <http://localhost:3000>. To view the app logs or stop the container:
+To view the app logs or stop the containers:
 
 ```bash
 docker compose logs -f app
 docker compose down
 ```
 
-The `Dockerfile`, `compose.yaml`, and `.dockerignore` define the production image, local Compose service, and files excluded from the build context. `next.config.mjs` enables Next.js standalone output for the production image.
+The `Dockerfile`, `compose.yaml`, `compose.tunnel.yaml`, and `.dockerignore` define the production image, the Compose services, the optional tunnel overlay, and the files excluded from the build context. `next.config.mjs` enables Next.js standalone output for the production image.
 
 ## GeoIP enrichment
 

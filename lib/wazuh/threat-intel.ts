@@ -7,6 +7,7 @@ import { severityLabelFromLevel } from './severity';
 import { lookupIps, type GeoInfo } from './geoip';
 import type { Anonymizer } from './anonymizer';
 import type { SeverityLabel } from './types';
+import { alertsSearchPath } from './indices';
 import {
   checkAbuseIpdb,
   checkOtx,
@@ -265,7 +266,7 @@ function rankRows(map: Map<string, number>, limit: number): CountRow[] {
 }
 
 export async function getThreatIntelOverview(window: TimeWindow): Promise<ThreatIntelOverview> {
-  const response = await requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+  const response = await requestIndexer<SearchResponse>(alertsSearchPath(), {
     size: 0,
     query: { bool: { filter: [rangeClause('timestamp', window)] } },
     aggs: ipAggregations()
@@ -394,7 +395,7 @@ function sightingsQuery(kind: IndicatorKind, value: string) {
 }
 
 async function getSightings(kind: IndicatorKind, value: string, window: TimeWindow): Promise<IndicatorLookup['sightings']> {
-  const response = await requestIndexer<SearchResponse>('/wazuh-alerts-*/_search', {
+  const response = await requestIndexer<SearchResponse>(alertsSearchPath(), {
     size: 10,
     track_total_hits: true,
     sort: [{ timestamp: { order: 'desc' } }],
