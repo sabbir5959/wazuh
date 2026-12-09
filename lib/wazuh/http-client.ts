@@ -2,7 +2,7 @@ import { request as httpsRequest } from 'node:https';
 import { URL } from 'node:url';
 
 type RequestOptions = {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   headers?: Record<string, string>;
   body?: string;
   serverName?: string;

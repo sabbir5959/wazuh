@@ -8,6 +8,7 @@ import { PAYNEXT_BRAND } from '@/lib/paynext-brand';
 import { can, MODULES, pageModule } from '@/lib/auth/modules';
 import { MeProvider, useMe } from '@/components/auth/session-context';
 import { UserMenu } from '@/components/auth/user-menu';
+import { HealthPill } from '@/components/management/health-pill';
 import { SOC_NAV_GROUPS, SOC_FLAT_NAV } from './navigation';
 
 // Pages shown on their own, without the header and sidebar.
@@ -190,10 +191,7 @@ function Shell({ pathname, children }: { pathname: string; children: React.React
         </div>
         <div className="ml-auto flex items-center gap-2 text-sm text-slate-400">
           <span className="hidden items-center gap-1.5 rounded border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-sky-300 xl:inline-flex">Production / SOC Environment</span>
-          <span className="hidden items-center gap-1.5 rounded border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-emerald-200 md:inline-flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            Wazuh cluster connected
-          </span>
+          <HealthPill linked={Boolean(me && can(me.permissions, 'management', 'view'))} />
           {renderThemeToggle()}
           <UserMenu />
         </div>

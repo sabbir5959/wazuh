@@ -25,6 +25,7 @@ export const MODULES = [
   { key: 'notifications', label: 'Notifications (Discord)', group: 'Response', editable: true },
   { key: 'analysis', label: 'Rules & Noise Analysis', group: 'Analysis', editable: false },
   { key: 'reports', label: 'Reports, Archive & Escalations', group: 'Reporting', editable: true },
+  { key: 'management', label: 'Wazuh Management & Health', group: 'Administration', editable: true },
   { key: 'settings', label: 'Platform Settings', group: 'Administration', editable: true },
   { key: 'users', label: 'Users & Roles', group: 'Administration', editable: true }
 ] as const;
@@ -76,6 +77,7 @@ const PAGES: Array<{ prefix: string; module: ModuleKey; exact?: boolean }> = [
   { prefix: '/notifications', module: 'notifications' },
   { prefix: '/analysis', module: 'analysis' },
   { prefix: '/reports', module: 'reports' },
+  { prefix: '/management', module: 'management' },
   { prefix: '/settings', module: 'settings' },
   { prefix: '/users', module: 'users' }
 ];
@@ -102,13 +104,16 @@ const APIS: Array<{ prefix: string; module: ModuleKey; readers?: ModuleKey[] }> 
   { prefix: '/api/notifications', module: 'notifications' },
   { prefix: '/api/analysis', module: 'analysis' },
   { prefix: '/api/reports', module: 'reports' },
+  { prefix: '/api/management', module: 'management' },
   { prefix: '/api/settings', module: 'settings' },
   { prefix: '/api/users', module: 'users' },
   { prefix: '/api/roles', module: 'users' }
 ];
 
 /** APIs any signed-in user may call (status bar, IP location, own account). */
-const SIGNED_IN_APIS = ['/api/health', '/api/geoip', '/api/auth'];
+// `/api/management/pulse` is the header health badge: a level and the names of the failing areas
+// only. The figures and log lines behind it stay on `/api/management`, which the module guards.
+const SIGNED_IN_APIS = ['/api/health', '/api/geoip', '/api/auth', '/api/management/pulse'];
 
 const matches = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 

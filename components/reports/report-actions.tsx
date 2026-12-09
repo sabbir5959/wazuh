@@ -158,7 +158,8 @@ export function ReportActions({ record, org, discordConfigured, onSent }: { reco
 
 // --- Email dialog -----------------------------------------------------------------------------
 
-type Draft = { to: string[]; cc: string[]; subject: string; text: string; webmailUrl: string };
+type SentAs = { from: string; replyTo: string | null; mailbox: string; sender: { name: string; email: string } | null };
+type Draft = { to: string[]; cc: string[]; subject: string; text: string; webmailUrl: string; sentAs?: SentAs };
 type DraftPayload = { smtp: { configured: boolean; from: string }; draft: Draft };
 
 const field = 'mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40';
@@ -239,7 +240,13 @@ function EmailDialog({ record, onClose, onSent }: { record: ArchiveRecord; onClo
 
           {data ? (
             <>
-              {smtp ? <div className="text-xs text-slate-500">From: <span className="text-slate-300">{data.smtp.from}</span></div> : null}
+              {smtp ? (
+                <div className="text-xs text-slate-500">
+                  From: <span className="text-slate-300">{data.draft.sentAs?.from ?? data.smtp.from}</span>
+                  {data.draft.sentAs?.replyTo ? <> · replies go to <span className="text-slate-300">{data.draft.sentAs.replyTo}</span></> : null}
+                  {data.draft.sentAs && !data.draft.sentAs.sender ? <> · <span className="text-amber-300/80">add an email to your account to send under your own name</span></> : null}
+                </div>
+              ) : null}
               <label className="block text-sm text-slate-400">
                 To
                 <RecipientInput value={form.to} onChange={(to) => setForm((current) => ({ ...current, to }))} placeholder="Type a name or email…" className={field} />

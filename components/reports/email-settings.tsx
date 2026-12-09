@@ -9,7 +9,8 @@ import type { EmailSettings } from '@/lib/wazuh/platform-settings';
 // Default senior recipients, the daily-report email, and the team webmail link. The SMTP server and
 // password are server environment settings and are only shown as "set up / not set up" here.
 
-type Payload = { status: string; email: EmailSettings; smtp: { configured: boolean; host: string; from: string } };
+type SentAs = { from: string; replyTo: string | null; mailbox: string; sender: { name: string; email: string } | null };
+type Payload = { status: string; email: EmailSettings; smtp: { configured: boolean; host: string; from: string }; sentAs?: SentAs };
 
 const field = 'mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40';
 const list = (value: string) => value.split(/[\s,;]+/).map((item) => item.trim()).filter(Boolean);
@@ -36,7 +37,10 @@ export function EmailSettingsCard() {
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(payload?.message || `Request failed (${response.status})`);
-      setMessage({ tone: 'ok', text: kind === 'save' ? 'Saved.' : `Test email sent to ${list(form.to)[0]}.` });
+      setMessage({
+        tone: 'ok',
+        text: kind === 'save' ? 'Saved.' : `Test email sent to ${list(form.to)[0]}${payload?.sentAs?.from ? ` from ${payload.sentAs.from}` : ''}.`
+      });
       if (kind === 'save') setTick((value) => value + 1);
     } catch (reason) {
       setMessage({ tone: 'error', text: reason instanceof Error ? reason.message : 'Request failed' });
@@ -46,6 +50,7 @@ export function EmailSettingsCard() {
   };
 
   const smtp = data?.smtp;
+  const sentAs = data?.sentAs;
 
   return (
     <section className="rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel">
@@ -85,6 +90,24 @@ export function EmailSettingsCard() {
             {form.webmailUrl ? <a href={form.webmailUrl} target="_blank" rel="noopener noreferrer" title="Open webmail" className="mt-1 inline-flex items-center rounded-md border border-white/10 px-3 text-slate-300 hover:bg-white/[0.06]"><ExternalLink className="h-4 w-4" /></a> : null}
           </div>
         </label>
+        <div className="lg:col-span-2 rounded-md border border-white/10 bg-white/[0.02] p-3 text-sm">
+          <span className="block text-slate-300">Who a report looks like it came from</span>
+          {sentAs ? (
+            sentAs.sender ? (
+              <p className="mt-1 text-xs text-slate-500">
+                Reports you send go out from <span className="break-all text-slate-300">{sentAs.sender.name} &lt;{sentAs.sender.email}&gt;</span>, and replies come back to you.
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-amber-300/80">
+                Your account has no email address, so your reports go out as <span className="break-all text-slate-300">{sentAs.mailbox}</span>. Add one on Users &amp; Roles.
+              </p>
+            )
+          ) : null}
+          <p className="mt-1 text-xs text-slate-600">
+            The mail is always delivered through the team mailbox {smtp?.from ? <span className="break-all">({smtp.from})</span> : null} — that is the only account the server signs in with. The scheduled daily report always goes out as the mailbox.
+          </p>
+        </div>
+
         <label className="flex items-center gap-2 text-sm text-slate-300 lg:col-span-2">
           <input type="checkbox" checked={form.dailyEnabled} onChange={(event) => setForm({ ...form, dailyEnabled: event.target.checked })} className="h-4 w-4 accent-[#f16825]" />
           Email the daily report (PDF) to these recipients every morning, as soon as it is created

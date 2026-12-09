@@ -47,6 +47,34 @@ export function isIndexerConfigured() {
   return isConfigured();
 }
 
+/**
+ * The write counterpart of `requestIndexer`, for the repair actions on the Wazuh Management page
+ * (clearing a read-only block, deleting an old index). Separate on purpose: everything else in the
+ * dashboard reads, and a write has to be asked for explicitly.
+ */
+export async function writeIndexer<T>(path: string, options: { method: 'PUT' | 'POST' | 'DELETE'; body?: unknown }): Promise<T> {
+  const config = getIndexerConfig();
+  if (!config.baseUrl || !config.username || !config.password) {
+    throw new Error('Wazuh Indexer not configured');
+  }
+
+  const response = await requestJson<T>(`${config.baseUrl.replace(/\/$/, '')}${path}`, {
+    method: options.method,
+    headers: {
+      Authorization: buildBasicAuthHeader(config.username, config.password),
+      'Content-Type': 'application/json'
+    },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    serverName: config.serverName
+  });
+
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`Indexer ${options.method} failed (${response.status}): ${response.text.slice(0, 200)}`);
+  }
+
+  return response.data;
+}
+
 export async function getIndexerStatus(): Promise<{ status: 'connected' | 'demo' | 'error'; message: string }> {
   if (!isConfigured()) {
     return { status: 'demo', message: 'Demo / Not Connected' };

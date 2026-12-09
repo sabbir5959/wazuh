@@ -67,8 +67,9 @@ async function requestManager<T>(path: string, init?: RequestInit, retry = true)
   }
 
   const token = await authenticate();
+  const method = init?.method === 'POST' || init?.method === 'PUT' || init?.method === 'DELETE' ? init.method : 'GET';
   const response = await requestJson<T>(`${config.baseUrl.replace(/\/$/, '')}${path}`, {
-    method: init?.method === 'POST' ? 'POST' : 'GET',
+    method,
     headers: {
       Authorization: buildBearerAuthHeader(token),
       'Content-Type': 'application/json',
@@ -458,4 +459,90 @@ export async function getManagerInfo(): Promise<{ version: string | null; name: 
   const response = await requestManager<{ data?: { affected_items?: Array<{ version?: string; name?: string; type?: string }> } }>('/manager/info');
   const item = response.data.data?.affected_items?.[0];
   return { version: item?.version?.replace(/^v/i, '') ?? null, name: item?.name ?? null, type: item?.type ?? null };
+}
+
+// --- Manager health (used by the Wazuh Management page) -----------------------------------------
+
+export function isManagerConfigured() {
+  return isConfigured();
+}
+
+export type DaemonState = { name: string; status: string };
+
+/** Daemon list from `/manager/status` (wazuh-analysisd, wazuh-remoted, wazuh-db …). */
+export async function getManagerDaemons(): Promise<DaemonState[]> {
+  if (!isConfigured()) return [];
+  const response = await requestManager<{ data?: { affected_items?: Array<Record<string, unknown>> } }>('/manager/status');
+  const item = response.data.data?.affected_items?.[0] ?? {};
+  return Object.entries(item)
+    .filter(([, value]) => typeof value === 'string')
+    .map(([name, value]) => ({ name, status: String(value) }));
+}
+
+/**
+ * Daemon counters, flattened to `path -> number`.
+ *
+ * Wazuh 4.4 replaced `/manager/stats/<daemon>` (flat keys) with `/manager/daemons/stats` (nested
+ * under `metrics`). Both shapes are read and flattened, so the page works on either version and
+ * shows every counter the manager reports instead of a fixed list.
+ */
+export async function getDaemonCounters(daemon: 'analysisd' | 'remoted'): Promise<{ source: string; counters: Record<string, number>; uptime: string | null } | null> {
+  if (!isConfigured()) return null;
+
+  const legacy = await requestManager<{ data?: { affected_items?: Array<Record<string, unknown>> } }>(`/manager/stats/${daemon}`).catch(() => null);
+  const legacyItem = legacy?.data.data?.affected_items?.[0];
+  if (legacyItem && Object.keys(legacyItem).length > 0) {
+    return { source: `/manager/stats/${daemon}`, counters: flattenNumbers(legacyItem), uptime: null };
+  }
+
+  const modern = await requestManager<{ data?: { affected_items?: Array<Record<string, unknown>> } }>(
+    `/manager/daemons/stats?daemons_list=wazuh-${daemon}`
+  ).catch(() => null);
+  const modernItem = modern?.data.data?.affected_items?.[0];
+  if (modernItem) {
+    const metrics = (modernItem.metrics && typeof modernItem.metrics === 'object' ? modernItem.metrics : modernItem) as Record<string, unknown>;
+    return {
+      source: '/manager/daemons/stats',
+      counters: flattenNumbers(metrics),
+      uptime: typeof modernItem.uptime === 'string' ? modernItem.uptime : null
+    };
+  }
+
+  return null;
+}
+
+/** Every finite number in an object, keyed by dotted path. Arrays are indexed. */
+function flattenNumbers(input: unknown, prefix = '', out: Record<string, number> = {}): Record<string, number> {
+  if (input === null || typeof input !== 'object') {
+    const value = Number(input);
+    if (prefix && typeof input !== 'boolean' && Number.isFinite(value)) out[prefix] = value;
+    return out;
+  }
+  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+    flattenNumbers(value, prefix ? `${prefix}.${key}` : key, out);
+  }
+  return out;
+}
+
+export type ManagerLogLine = { timestamp: string | null; tag: string; level: string; description: string };
+
+/** Most recent manager log lines at `level` or worse — the "why is nothing being written" evidence. */
+export async function getManagerLogs(level: 'error' | 'warning' | 'critical' = 'error', limit = 15): Promise<ManagerLogLine[]> {
+  if (!isConfigured()) return [];
+  const response = await requestManager<{ data?: { affected_items?: Array<Record<string, unknown>> } }>(
+    `/manager/logs?level=${level}&limit=${Math.min(Math.max(limit, 1), 100)}&sort=-timestamp`
+  );
+  return (response.data.data?.affected_items ?? []).map((item) => ({
+    timestamp: typeof item.timestamp === 'string' ? item.timestamp : null,
+    tag: String(item.tag ?? 'wazuh'),
+    level: String(item.level ?? level),
+    description: String(item.description ?? '').slice(0, 400)
+  }));
+}
+
+/** Restarts wazuh-manager through the API, to bring a stopped daemon (analysisd, remoted) back. */
+export async function restartManager(): Promise<string> {
+  if (!isConfigured()) throw new Error('Wazuh Manager not configured');
+  const response = await requestManager<{ data?: { affected_items?: string[] }; message?: string }>('/manager/restart', { method: 'PUT' });
+  return response.data.message ?? 'Restart requested';
 }

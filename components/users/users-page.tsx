@@ -200,6 +200,63 @@ function PasswordField({ value, onChange, username, disabled }: { value: string;
 
 const passwordInvalid = (password: string, username: string) => Boolean(passwordProblem(password, username));
 
+/** Every module split by what the role may do with it, for the confirmation popup. */
+function accessSummary(permissions: Permissions) {
+  const groups = { edit: [] as string[], view: [] as string[], none: [] as string[] };
+  for (const module of MODULES) {
+    const level = permissions[module.key] ?? 'none';
+    groups[level === 'edit' ? 'edit' : level === 'view' ? 'view' : 'none'].push(module.label);
+  }
+  return groups;
+}
+
+function AccessList({ title, hint, items, className }: { title: string; hint: string; items: string[]; className: string }) {
+  if (!items.length) return null;
+  return (
+    <div>
+      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+        {title} <span className="normal-case text-slate-600">— {hint}</span>
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-1">
+        {items.map((label) => <span key={label} className={`rounded border px-1.5 py-0.5 text-xs ${className}`}>{label}</span>)}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Shown before a role is saved: what the person will be able to open and change. Roles are edited
+ * on another tab, so this is the one moment the full effect of the choice is visible.
+ */
+function RoleAccessSummary({ role }: { role: Role }) {
+  const { edit, view, none } = accessSummary(role.permissions);
+  return (
+    // Capped: a role with every module listed would otherwise push the dialog past the viewport.
+    <div className="max-h-[55vh] space-y-3 overflow-y-auto pr-1">
+      {role.description ? <p className="text-slate-300">{role.description}</p> : null}
+      {role.id === ADMIN_ROLE ? (
+        <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-200">
+          Administrators can do everything, including creating accounts, changing roles and editing platform settings.
+        </p>
+      ) : null}
+      <AccessList title="Can change" hint="open and edit" items={edit} className="border-brand-500/30 bg-brand-500/10 text-brand-200" />
+      <AccessList title="Can view" hint="read only" items={view} className="border-sky-500/25 bg-sky-500/10 text-sky-200" />
+      <AccessList title="No access" hint="hidden from the sidebar" items={none} className="border-white/10 bg-white/[0.03] text-slate-500" />
+      <p className="text-xs text-slate-500">Change what a role can reach on the Roles tab; that applies to everyone with the role.</p>
+    </div>
+  );
+}
+
+/** The popup. Returns false when the admin backs out, so the save is abandoned. */
+function confirmRole({ role, title, confirmLabel }: { role: Role; title: string; confirmLabel: string }) {
+  return confirmDialog({
+    title,
+    message: <RoleAccessSummary role={role} />,
+    confirmLabel,
+    tone: role.id === ADMIN_ROLE ? 'warning' : 'info'
+  });
+}
+
 function RoleSelect({ roles, value, onChange, disabled }: { roles: Role[]; value: string; onChange: (id: string) => void; disabled?: boolean }) {
   const selected = roles.find((role) => role.id === value);
   return (
@@ -225,6 +282,8 @@ function AddUserForm({ roles, onCreated, onCancel }: { roles: Role[]; onCreated:
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    const role = roles.find((item) => item.id === roleId);
+    if (role && !(await confirmRole({ role, title: `Create ${name || username} as ${role.name}?`, confirmLabel: 'Create user' }))) return;
     setBusy(true);
     setError('');
     try {
@@ -252,8 +311,9 @@ function AddUserForm({ roles, onCreated, onCancel }: { roles: Role[]; onCreated:
           <span className="mt-1 block text-xs text-slate-500">Lowercase letters, numbers, dot, dash, underscore.</span>
         </label>
         <label className="block text-sm text-slate-400">
-          Email <span className="text-slate-600">(optional)</span>
-          <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} className={FIELD} />
+          Email
+          <input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} className={FIELD} />
+          <span className="mt-1 block text-xs text-slate-500">Required. Reports they email go out from this address, and replies come back to it.</span>
         </label>
         <label className="block text-sm text-slate-400">
           Role
@@ -265,7 +325,7 @@ function AddUserForm({ roles, onCreated, onCancel }: { roles: Role[]; onCreated:
       </div>
       {error ? <div role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">{error}</div> : null}
       <div className="mt-5 flex gap-2">
-        <button type="submit" disabled={busy || !name || !username || !roleId || passwordInvalid(password, username)} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}Create user</button>
+        <button type="submit" disabled={busy || !name || !username || !email || !roleId || passwordInvalid(password, username)} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}Create user</button>
         <button type="button" onClick={onCancel} className={BUTTON}>Cancel</button>
       </div>
     </form>
@@ -305,7 +365,19 @@ function UserRow({ user, roles, isMe, editable, onDone, onCredentials }: { user:
     }
   };
 
-  const save = () => run(async () => { await call(`/api/users/${user.id}`, 'PATCH', isMe ? { name, email } : { name, email, roleId }); return `Saved ${user.username}.`; });
+  const save = async () => {
+    // Name and email changes save straight away; a different role gets the access summary first.
+    const next = roles.find((item) => item.id === roleId);
+    if (!isMe && next && roleId !== user.roleId) {
+      const agreed = await confirmRole({
+        role: next,
+        title: `Give ${user.name || user.username} the ${next.name} role?`,
+        confirmLabel: 'Save role'
+      });
+      if (!agreed) return;
+    }
+    await run(async () => { await call(`/api/users/${user.id}`, 'PATCH', isMe ? { name, email } : { name, email, roleId }); return `Saved ${user.username}.`; });
+  };
   const toggle = () => run(async () => {
     if (!user.disabled && !(await confirmDialog({ title: `Disable ${user.name}?`, message: <>They are signed out at once and cannot sign in until enabled again. Their account and history are kept.</>, confirmLabel: 'Disable user', tone: 'warning' }))) return;
     await call(`/api/users/${user.id}`, 'PATCH', { disabled: !user.disabled });
@@ -346,12 +418,12 @@ function UserRow({ user, roles, isMe, editable, onDone, onCredentials }: { user:
         <td className="px-3 py-3" colSpan={6}>
           <div className="grid gap-3 md:grid-cols-3">
             <label className="block text-sm text-slate-400">Full name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} className={FIELD} /></label>
-            <label className="block text-sm text-slate-400">Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} className={FIELD} /></label>
+            <label className="block text-sm text-slate-400">Email<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} className={FIELD} /><span className="mt-1 block text-xs text-slate-500">Required — used as the sender / reply-to when they email a report.</span></label>
             <label className="block text-sm text-slate-400">Role<RoleSelect roles={roles} value={roleId} onChange={setRoleId} disabled={isMe} />{isMe ? <span className="mt-1 block text-xs text-amber-300/80">You cannot change your own role — ask another administrator.</span> : null}</label>
           </div>
           {error ? <div className="mt-3 text-sm text-red-300">{error}</div> : null}
           <div className="mt-3 flex gap-2">
-            <button type="button" onClick={() => void save()} disabled={busy} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Save</button>
+            <button type="button" onClick={() => void save()} disabled={busy || !name || !email} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Save</button>
             <button type="button" onClick={() => { setEditing(false); setName(user.name); setEmail(user.email); setRoleId(user.roleId); setError(''); }} className={BUTTON}>Cancel</button>
           </div>
         </td>

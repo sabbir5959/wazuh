@@ -11,6 +11,10 @@ import { appendToSent, imapEnabled } from './imap-sent';
 // With IMAP_HOST set, a copy of every sent email is also saved to the mailbox's Sent folder.
 
 export type MailAttachment = { filename: string; content: Buffer | string; contentType: string };
+
+/** The signed-in person an email is sent on behalf of; absent for automatic (scheduled) mail. */
+export type MailSender = { name: string; email: string };
+
 export type MailResult = { ok: true; messageId: string; savedToSent: boolean } | { ok: false; error: string };
 
 const env = (name: string) => process.env[name]?.trim() || '';
@@ -57,15 +61,36 @@ function reason(error: unknown) {
   if (err.code === 'EAUTH' || err.responseCode === 535) return 'The mail server rejected the username or password (SMTP_USER / SMTP_PASS).';
   if (err.code === 'ECONNECTION' || err.code === 'ETIMEDOUT' || err.code === 'ESOCKET' || err.code === 'ECONNREFUSED') return `Could not connect to the mail server ${env('SMTP_HOST')}:${env('SMTP_PORT') || 587}. Check SMTP_HOST / SMTP_PORT.`;
   if (err.code === 'EENVELOPE') return 'The mail server refused one of the recipient addresses.';
+  // 553/550 on send-as: the mailbox is not allowed to put someone else's address in From.
+  if (err.responseCode === 553 || err.responseCode === 550) return 'The mail server refused the sender address: this mailbox is not allowed to send as other people. Ask the mail administrator to allow send-as for the team mailbox.';
   if (err.responseCode === 552) return 'The message is too large for the mail server.';
   return 'The mail server could not send the message.';
 }
 
-export async function sendMail(input: { to: string[]; cc?: string[]; subject: string; text: string; attachments?: MailAttachment[] }): Promise<MailResult> {
+/**
+ * From / Reply-To headers. The email goes out under the signed-in user's own address, with replies
+ * going back to them; the envelope sender stays the SMTP mailbox (that is the only login we have).
+ * Scheduled mail has no signed-in user, so it goes out as the mailbox itself.
+ */
+export function senderHeaders(sender: MailSender | null | undefined, mailbox: string) {
+  if (!sender?.email) return { from: mailbox, replyTo: undefined as string | undefined };
+  return { from: { name: sender.name, address: sender.email }, replyTo: sender.email };
+}
+
+export async function sendMail(input: {
+  to: string[];
+  cc?: string[];
+  subject: string;
+  text: string;
+  attachments?: MailAttachment[];
+  /** Who the dashboard is sending for; omitted for scheduled mail, which stays on the team mailbox. */
+  sender?: MailSender | null;
+}): Promise<MailResult> {
   const status = smtpStatus();
   if (!status.configured) return { ok: false, error: 'Email is not set up on the server (SMTP_HOST, SMTP_USER, SMTP_PASS).' };
+  const headers = senderHeaders(input.sender, status.from);
   // The message is built once, so the copy in Sent is byte-for-byte what was delivered.
-  const mime = new MailComposer({ from: status.from, to: input.to, cc: input.cc?.length ? input.cc : undefined, subject: input.subject, text: input.text, attachments: input.attachments }).compile();
+  const mime = new MailComposer({ from: headers.from, replyTo: headers.replyTo, to: input.to, cc: input.cc?.length ? input.cc : undefined, subject: input.subject, text: input.text, attachments: input.attachments }).compile();
   const messageId = mime.messageId();
   let raw: Buffer;
   try {

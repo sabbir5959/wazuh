@@ -164,9 +164,14 @@ function cleanName(value: unknown) {
   return name;
 }
 
+/**
+ * Every account needs an email address: report emails go out from the signed-in user's own address,
+ * so an account without one cannot send.
+ */
 function cleanEmail(value: unknown) {
   const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new AuthInputError('Email address is not valid');
+  if (!email) throw new AuthInputError('Email address is required');
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AuthInputError('Email address is not valid');
   return email;
 }
 

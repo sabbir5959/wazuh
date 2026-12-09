@@ -21,7 +21,8 @@ import {
   FolderArchive,
   Swords,
   Target,
-  UserCog
+  UserCog,
+  HeartPulse
 } from 'lucide-react';
 
 export type SocNavItem = {
@@ -102,6 +103,7 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
   {
     label: 'Administration',
     items: [
+      { label: 'Wazuh Management', href: '/management', description: 'Storage, log writing and Discover health', icon: HeartPulse },
       { label: 'Users & Roles', href: '/users', description: 'Accounts, roles and access', icon: UserCog }
     ]
   }
