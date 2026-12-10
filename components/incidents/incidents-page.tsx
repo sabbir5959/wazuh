@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertTriangle, ArrowRight, CheckCircle2, Flame, Lightbulb, Loader2, Plus, Search, Timer, UserX, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Flame, Lightbulb, Loader2, Plus, Search, Timer, Trash2, UserX, X } from 'lucide-react';
 import { MetricCard } from '@/components/soc/metric-card';
 import { PageFrame } from '@/components/soc/page-frame';
 import { TimeControls, usePageTime } from '@/components/soc/live-controls';
@@ -13,7 +13,10 @@ import { parseEntity, type Entity } from '@/lib/wazuh/investigation-entities';
 import { timeAgo } from '@/lib/wazuh/priority';
 import { SEVERITY_LABELS } from '@/lib/wazuh/severity';
 import type { ApiMode, SeverityLabel } from '@/lib/wazuh/types';
-import { EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, SECONDARY_BUTTON, SeverityBadge, SeveritySelect, StatusBadge, entityLabel, sendIncident } from './incident-ui';
+import { EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, ProgressBar, SECONDARY_BUTTON, SeverityBadge, SeveritySelect, StatusBadge, entityLabel, sendIncident } from './incident-ui';
+import { alertDialog, confirmDialog } from '@/components/soc/confirm-dialog';
+import { AssigneeSelect, useAssignees } from './assignee-select';
+import { useMe } from '@/components/auth/session-context';
 
 type ListPayload = { status: 'connected'; updatedAt: string; incidents: Incident[] };
 type SuggestionsPayload = { status: ApiMode; message: string; total: number; items: IncidentSuggestion[] };
@@ -65,7 +68,54 @@ function Kpis({ incidents, loading }: { incidents: Incident[]; loading: boolean 
   );
 }
 
-function Queue({ incidents, loading, onNew }: { incidents: Incident[]; loading: boolean; onNew: () => void }) {
+/**
+ * Row-level delete. Hidden for a role that cannot change incidents, and the API refuses it there
+ * anyway — the button is only ever a shortcut, never the thing that decides.
+ */
+function DeleteRowButton({ incident, onDeleted }: { incident: Incident; onDeleted: () => void }) {
+  const [busy, setBusy] = useState(false);
+
+  const remove = async () => {
+    const ok = await confirmDialog({
+      title: `Delete ${incident.id}?`,
+      message: (
+        <>
+          <strong className="text-slate-200">{incident.title}</strong> and its whole timeline go for good — there is no undo.
+          If the work really happened, close it as Resolved or False positive instead so the record survives.
+        </>
+      ),
+      confirmLabel: 'Delete for good',
+      tone: 'danger'
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/incidents/${encodeURIComponent(incident.id)}`, { method: 'DELETE' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload?.status === 'error') throw new Error(payload?.message || `Delete failed (${response.status})`);
+      onDeleted();
+    } catch (reason) {
+      await alertDialog({ title: 'Could not delete that incident', message: reason instanceof Error ? reason.message : 'Try again in a moment.' });
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void remove()}
+      aria-label={`Delete ${incident.id}`}
+      title={`Delete ${incident.id}`}
+      className="rounded p-1.5 text-slate-600 transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-40"
+    >
+      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+    </button>
+  );
+}
+
+function Queue({ incidents, loading, onNew, onChanged }: { incidents: Incident[]; loading: boolean; onNew: () => void; onChanged: () => void }) {
+  const canEdit = useMe().can('incidents', 'edit');
   const [tab, setTab] = useState<QueueTab>('active');
   const [search, setSearch] = useState('');
 
@@ -122,7 +172,8 @@ function Queue({ incidents, loading, onNew }: { incidents: Incident[]; loading: 
                 <th className="pb-2 pr-4 font-medium">Status</th>
                 <th className="pb-2 pr-4 font-medium">Owner</th>
                 <th className="pb-2 pr-4 font-medium">Opened</th>
-                <th className="pb-2 font-medium">Updated</th>
+                <th className="pb-2 pr-4 font-medium">Updated</th>
+                <th className="pb-2 font-medium"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.06]">
@@ -134,10 +185,16 @@ function Queue({ incidents, loading, onNew }: { incidents: Incident[]; loading: 
                     <Link href={`/incidents/${incident.id}`} className="block truncate text-slate-100 hover:text-white" title={incident.title}>{incident.title}</Link>
                     {incident.entities.length ? <div className="mt-0.5 truncate text-xs text-slate-500">{incident.entities.map((entity) => entity.value).join(', ')}</div> : null}
                   </td>
-                  <td className="py-3 pr-4"><StatusBadge status={incident.status} /></td>
+                  <td className="min-w-[10rem] py-3 pr-4">
+                    <StatusBadge status={incident.status} />
+                    <ProgressBar incident={incident} className="mt-1.5" />
+                  </td>
                   <td className="whitespace-nowrap py-3 pr-4">{incident.assignee ?? <span className="text-orange-300">Unassigned</span>}</td>
                   <td className="whitespace-nowrap py-3 pr-4 text-slate-400" title={new Date(incident.createdAt).toLocaleString()}>{timeAgo(incident.createdAt)}</td>
-                  <td className="whitespace-nowrap py-3 text-slate-400" title={new Date(incident.updatedAt).toLocaleString()}>{timeAgo(incident.updatedAt)}</td>
+                  <td className="whitespace-nowrap py-3 pr-4 text-slate-400" title={new Date(incident.updatedAt).toLocaleString()}>{timeAgo(incident.updatedAt)}</td>
+                  <td className="whitespace-nowrap py-3 text-right">
+                    {canEdit ? <DeleteRowButton incident={incident} onDeleted={onChanged} /> : null}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -148,30 +205,20 @@ function Queue({ incidents, loading, onNew }: { incidents: Incident[]; loading: 
   );
 }
 
-function Suggestions() {
-  const router = useRouter();
+function Suggestions({ onPromote }: { onPromote: (draft: Draft) => void }) {
   const time = usePageTime();
   const { data, initialLoading, loading, error } = useApi<SuggestionsPayload>(time.timeQuery ? `/api/incidents/suggestions?${time.timeQuery}` : null, time.tick);
-  const [creating, setCreating] = useState<string | null>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
   const failed = error ?? (data?.status === 'error' ? data.message : null);
 
-  const promote = async (suggestion: IncidentSuggestion) => {
-    setCreating(suggestion.key);
-    setCreateError(null);
-    try {
-      const incident = await sendIncident('/api/incidents', 'POST', {
-        title: suggestion.title,
-        severity: suggestion.severity,
-        entities: [suggestion.entity],
-        evidence: suggestion.evidence
-      });
-      router.push(`/incidents/${incident.id}`);
-    } catch (reason) {
-      setCreateError(reason instanceof Error ? reason.message : 'Unable to create incident');
-      setCreating(null);
-    }
-  };
+  // A suggestion fills the form in; it does not create anything. The incident appears when the
+  // analyst has set the owner and pressed Create, not the moment they click on a suggestion.
+  const promote = (suggestion: IncidentSuggestion) =>
+    onPromote({
+      title: suggestion.title,
+      severity: suggestion.severity,
+      entities: [suggestion.entity],
+      evidence: suggestion.evidence
+    });
 
   return (
     <section className={PANEL}>
@@ -185,7 +232,6 @@ function Suggestions() {
         <TimeControls time={time} refreshing={loading} />
       </div>
 
-      {createError ? <div className="mb-3"><ErrorBanner message={createError} /></div> : null}
       {failed ? <ErrorBanner message={failed} /> : null}
 
       {initialLoading ? (
@@ -205,9 +251,8 @@ function Suggestions() {
               <div className="mt-2 text-sm text-slate-400">{suggestion.reason}</div>
               <div className="mt-1 text-sm text-slate-500">{entityLabel(suggestion.entity)}{suggestion.evidence.lastSeen ? ` · last seen ${timeAgo(suggestion.evidence.lastSeen)}` : ''}</div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button type="button" disabled={creating !== null} onClick={() => promote(suggestion)} className={PRIMARY_BUTTON}>
-                  {creating === suggestion.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                  Create incident
+                <button type="button" onClick={() => promote(suggestion)} className={PRIMARY_BUTTON}>
+                  <Plus className="h-4 w-4" />Create incident…
                 </button>
                 <Link
                   href={`/investigations?${new URLSearchParams({ type: suggestion.entity.type, value: suggestion.entity.value, ...time.linkParams })}`}
@@ -224,13 +269,23 @@ function Suggestions() {
   );
 }
 
-function NewIncidentDialog({ initialTitle, initialEntities, onClose }: { initialTitle: string; initialEntities: Entity[]; onClose: () => void }) {
+/** What a suggestion (or a link from another page) hands to the create form. Nothing is saved yet. */
+export type Draft = {
+  title: string;
+  severity?: SeverityLabel;
+  entities: Entity[];
+  evidence?: IncidentSuggestion['evidence'];
+};
+
+function NewIncidentDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const router = useRouter();
-  const [title, setTitle] = useState(initialTitle);
-  const [severity, setSeverity] = useState<SeverityLabel>('high');
+  const [title, setTitle] = useState(draft.title);
+  const [severity, setSeverity] = useState<SeverityLabel>(draft.severity ?? 'high');
   const [summary, setSummary] = useState('');
   const [assignee, setAssignee] = useState('');
-  const [entities, setEntities] = useState(initialEntities);
+  const assignees = useAssignees();
+  const me = useMe().me?.user.username;
+  const [entities, setEntities] = useState(draft.entities);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -245,7 +300,7 @@ function NewIncidentDialog({ initialTitle, initialEntities, onClose }: { initial
     setSaving(true);
     setError(null);
     try {
-      const incident = await sendIncident('/api/incidents', 'POST', { title, severity, summary, assignee, entities });
+      const incident = await sendIncident('/api/incidents', 'POST', { title, severity, summary, assignee, entities, evidence: draft.evidence });
       router.push(`/incidents/${incident.id}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to create incident');
@@ -261,6 +316,11 @@ function NewIncidentDialog({ initialTitle, initialEntities, onClose }: { initial
           <button type="button" onClick={onClose} className={SECONDARY_BUTTON} aria-label="Close"><X className="h-4 w-4" /></button>
         </div>
         {error ? <ErrorBanner message={error} /> : null}
+        {draft.evidence ? (
+          <p className="rounded-md border border-brand-500/20 bg-brand-500/[0.06] px-3 py-2 text-sm text-slate-300">
+            Filled in from a suggested incident — {draft.evidence.alertCount} alert{draft.evidence.alertCount === 1 ? '' : 's'} will be attached as evidence. Nothing is saved until you press Create.
+          </p>
+        ) : null}
         <label className="block text-sm text-slate-400">
           Title
           <input autoFocus required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className={`${FIELD} mt-1`} />
@@ -270,10 +330,21 @@ function NewIncidentDialog({ initialTitle, initialEntities, onClose }: { initial
             Severity
             <div className="mt-1"><SeveritySelect value={severity} onChange={setSeverity} /></div>
           </label>
-          <label className="block text-sm text-slate-400">
-            Owner
-            <input maxLength={80} value={assignee} onChange={(event) => setAssignee(event.target.value)} placeholder="Unassigned" className={`${FIELD} mt-1`} />
-          </label>
+          <div className="text-sm text-slate-400">
+            <label htmlFor="new-incident-owner" className="block">Owner</label>
+            <div className="mt-1">
+              <AssigneeSelect
+                id="new-incident-owner"
+                value={assignee}
+                onChange={setAssignee}
+                disabled={saving}
+                me={me}
+                candidates={assignees.list}
+                loading={assignees.loading}
+                error={assignees.error}
+              />
+            </div>
+          </div>
         </div>
         <label className="block text-sm text-slate-400">
           Summary
@@ -296,7 +367,8 @@ export function IncidentsPage() {
   const params = useSearchParams();
   const router = useRouter();
   const [tick, setTick] = useState(0);
-  const [dialogOpen, setDialogOpen] = useState(params.get('new') === '1');
+  // null = closed. A draft (possibly empty) = the form is open with those values.
+  const [draft, setDraft] = useState<Draft | null>(null);
   const { data, initialLoading, error } = useApi<ListPayload>('/api/incidents', tick);
 
   useEffect(() => {
@@ -305,9 +377,16 @@ export function IncidentsPage() {
   }, []);
 
   const prefill = parseEntity(params.get('type'), params.get('value'));
+  const blankDraft = (): Draft => ({ title: params.get('title')?.slice(0, 200) ?? '', entities: prefill ? [prefill] : [] });
+
+  // ?new=1 from another page opens the form prefilled; it still has to be submitted.
+  useEffect(() => {
+    if (params.get('new') === '1') setDraft(blankDraft());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const closeDialog = () => {
-    setDialogOpen(false);
+    setDraft(null);
     if (params.get('new')) router.replace('/incidents', { scroll: false });
   };
 
@@ -317,20 +396,19 @@ export function IncidentsPage() {
       title="Incidents"
       description="Track confirmed security events from triage to resolution, with owner, evidence and a full activity log."
       actions={
-        <button type="button" onClick={() => setDialogOpen(true)} className={`${PRIMARY_BUTTON} py-2.5`}><Plus className="h-4 w-4" />New incident</button>
+        <button type="button" onClick={() => setDraft(blankDraft())} className={`${PRIMARY_BUTTON} py-2.5`}><Plus className="h-4 w-4" />New incident</button>
       }
     >
       {error ? <ErrorBanner message={error} /> : null}
       <Kpis incidents={data?.incidents ?? []} loading={initialLoading} />
-      <Queue incidents={data?.incidents ?? []} loading={initialLoading} onNew={() => setDialogOpen(true)} />
-      <Suggestions />
-      {dialogOpen ? (
-        <NewIncidentDialog
-          initialTitle={params.get('title')?.slice(0, 200) ?? ''}
-          initialEntities={prefill ? [prefill] : []}
-          onClose={closeDialog}
-        />
-      ) : null}
+      <Queue
+        incidents={data?.incidents ?? []}
+        loading={initialLoading}
+        onNew={() => setDraft(blankDraft())}
+        onChanged={() => setTick((value) => value + 1)}
+      />
+      <Suggestions onPromote={setDraft} />
+      {draft ? <NewIncidentDialog draft={draft} onClose={closeDialog} /> : null}
     </PageFrame>
   );
 }

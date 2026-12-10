@@ -5,6 +5,8 @@ import { readStore as readNotificationStore } from '@/lib/wazuh/notification-set
 import { readPlatformStore } from '@/lib/wazuh/platform-settings';
 import { ARCHIVE_KINDS, ArchiveInputError, listArchive, saveEscalation, saveSnapshot, type ArchiveKind } from '@/lib/wazuh/report-archive';
 import { archiveError, readJson } from './helpers';
+import { currentActor } from '@/lib/auth/actor';
+import { recordAudit } from '@/lib/wazuh/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,9 +25,22 @@ export async function POST(request: NextRequest) {
   try {
     if (!isIndexerConfigured()) return jsonOk({ status: 'error', message: 'Wazuh Indexer is not configured' }, 503);
     const body = await readJson(request);
-    if (body.type === 'snapshot') return jsonOk({ status: 'connected', item: await saveSnapshot(body) });
-    if (body.type === 'escalation') return jsonOk({ status: 'connected', item: await saveEscalation(body) });
-    throw new ArchiveInputError('type must be snapshot or escalation');
+    if (body.type !== 'snapshot' && body.type !== 'escalation') throw new ArchiveInputError('type must be snapshot or escalation');
+
+    const item = body.type === 'snapshot' ? await saveSnapshot(body) : await saveEscalation(body);
+    const actor = await currentActor();
+    await recordAudit({
+      actor,
+      category: 'reports',
+      action: `report.${item.kind}`,
+      summary: item.kind === 'escalation'
+        ? `${actor} raised the escalation "${item.title}"`
+        : `${actor} saved the report "${item.title}" to the archive`,
+      target: item.id,
+      outcome: 'ok',
+      detail: { window: `${item.window.start} → ${item.window.end}`, ...(item.headline.priority ? { priority: item.headline.priority } : {}) }
+    });
+    return jsonOk({ status: 'connected', item });
   } catch (error) {
     return archiveError(error, 'Saving the report');
   }

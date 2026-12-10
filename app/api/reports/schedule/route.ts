@@ -3,6 +3,9 @@ import { jsonOk } from '@/lib/wazuh/api-helpers';
 import { readStore as readNotificationStore } from '@/lib/wazuh/notification-settings';
 import { currentSlot, periodMs, PlatformSettingsError, readPlatformStore, saveReportSchedule, type PlatformSettings } from '@/lib/wazuh/platform-settings';
 
+import { currentActor } from '@/lib/auth/actor';
+import { recordAudit } from '@/lib/wazuh/audit-log';
+
 export const dynamic = 'force-dynamic';
 
 function nextSend(settings: PlatformSettings) {
@@ -31,7 +34,18 @@ export async function PUT(request: NextRequest) {
   try {
     if (!request.headers.get('content-type')?.includes('application/json')) throw new PlatformSettingsError('Content-Type must be application/json');
     const body = await request.json().catch(() => { throw new PlatformSettingsError('Invalid JSON body'); });
-    await saveReportSchedule(body);
+    const store = await saveReportSchedule(body);
+    const schedule = store.settings.reportSchedule;
+    const actor = await currentActor();
+    await recordAudit({
+      actor,
+      category: 'reports',
+      action: 'report.schedule',
+      summary: `${actor} ${schedule.enabled ? `turned the automatic ${schedule.frequency} Discord report on at ${schedule.hour}:00` : 'turned the automatic Discord report off'}`,
+      target: 'discord-schedule',
+      outcome: 'ok',
+      detail: { enabled: schedule.enabled, frequency: schedule.frequency, hour: schedule.hour }
+    });
     return jsonOk(await payload());
   } catch (error) {
     if (error instanceof PlatformSettingsError) return jsonOk({ status: 'error', message: error.message }, 400);

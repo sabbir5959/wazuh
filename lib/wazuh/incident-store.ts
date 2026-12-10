@@ -3,7 +3,10 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseEntity, type Entity } from './investigation-entities';
 import { currentActor } from '../auth/actor';
-import { INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentEvidence, type IncidentStatus } from './incident-types';
+import { recordAudit } from './audit-log';
+import { assignableUsernames } from './assignees';
+import { forgetIncident, notifyUsers, type NotifyInput } from './user-inbox';
+import { DEFAULT_TASKS, INCIDENT_STATUSES, STATUS_LABELS, isClosedStatus, type Incident, type IncidentEvent, type IncidentEvidence, type IncidentStatus, type IncidentTask } from './incident-types';
 import { SEVERITY_LABELS } from './severity';
 import type { SeverityLabel } from './types';
 
@@ -19,6 +22,8 @@ type StoreFile = { nextNumber: number; incidents: Incident[] };
 
 export class IncidentInputError extends Error {}
 export class IncidentNotFoundError extends Error {}
+/** The caller may change incidents, but not this part of this one. Answered as 403, not 400. */
+export class IncidentForbiddenError extends Error {}
 
 function storePath() {
   return path.join(process.env.INCIDENTS_DATA_DIR?.trim() || path.join(process.cwd(), 'data'), 'incidents.json');
@@ -35,6 +40,9 @@ async function readStore(): Promise<StoreFile> {
   // A damaged file throws here instead of being treated as empty, so a later write cannot wipe it.
   const parsed = JSON.parse(raw) as StoreFile;
   if (!Array.isArray(parsed.incidents) || typeof parsed.nextNumber !== 'number') throw new Error('Incident store is malformed');
+  // Records written before the checklist existed have no `tasks`; give them an empty one rather
+  // than a default list, so nobody finds steps they never agreed to on an old incident.
+  parsed.incidents.forEach((incident) => { if (!Array.isArray(incident.tasks)) incident.tasks = []; });
   return parsed;
 }
 
@@ -89,6 +97,23 @@ function cleanAssignee(value: unknown) {
   return cleanText(value, 'Assignee', MAX_NAME) || null;
 }
 
+/**
+ * An incident may only be handed to a real, enabled account whose role can open the Incidents page.
+ * Without this an assignment can go to a typo and the notification reaches nobody — the work then
+ * looks owned but is not. Checked only when the caller actually sets an assignee, so an incident
+ * carrying a name from before this rule can still have its other fields edited.
+ */
+async function checkedAssignee(value: unknown) {
+  const assignee = cleanAssignee(value);
+  if (!assignee) return null;
+  const allowed = await assignableUsernames().catch(() => null);
+  // If the account store cannot be read, the name is kept rather than the save being refused.
+  if (allowed && !allowed.has(assignee)) {
+    throw new IncidentInputError(`"${assignee}" is not an account that can work incidents — pick someone from the list`);
+  }
+  return assignee;
+}
+
 // The actor is the signed-in user (from the session); anything the browser sends is ignored.
 
 function cleanEntities(value: unknown): Entity[] {
@@ -134,6 +159,93 @@ function event(actor: string, kind: IncidentEvent['kind'], detail: Pick<Incident
   return { id: randomUUID(), at: new Date().toISOString(), actor, kind, ...detail };
 }
 
+const MAX_TASKS = 40;
+const MAX_TASK_TEXT = 200;
+
+function newTask(text: string, actor: string, at: string): IncidentTask {
+  return { id: randomUUID(), text, done: false, addedBy: actor, addedAt: at, doneBy: null, doneAt: null };
+}
+
+export type TaskAction =
+  | { action: 'add'; text: string }
+  | { action: 'toggle'; id: string }
+  | { action: 'rename'; id: string; text: string }
+  | { action: 'remove'; id: string }
+  | { action: 'useDefaults' };
+
+function cleanTaskAction(value: unknown): TaskAction | undefined {
+  if (value === undefined || value === null) return undefined;
+  const input = asRecord(value);
+  const action = typeof input.action === 'string' ? input.action : '';
+  const id = typeof input.id === 'string' ? input.id : '';
+  const text = input.text === undefined ? '' : cleanText(input.text, 'Step', MAX_TASK_TEXT);
+
+  if (action === 'add') {
+    if (!text) throw new IncidentInputError('A step needs some text');
+    return { action: 'add', text };
+  }
+  if (action === 'rename') {
+    if (!id) throw new IncidentInputError('Which step?');
+    if (!text) throw new IncidentInputError('A step needs some text');
+    return { action: 'rename', id, text };
+  }
+  if (action === 'toggle' || action === 'remove') {
+    if (!id) throw new IncidentInputError('Which step?');
+    return { action, id };
+  }
+  if (action === 'useDefaults') return { action: 'useDefaults' };
+  throw new IncidentInputError('Unknown step action');
+}
+
+/**
+ * The checklist is the owner's record of their own work, so only the owner changes it — a role that
+ * can edit incidents is not a licence to tick off someone else's steps. An unassigned incident has
+ * no owner to protect, so anyone who may edit can prepare its steps during triage.
+ *
+ * A senior who needs the checklist moved reassigns the incident first; that is a separate, audited
+ * decision about who owns the work, rather than a quiet edit to what someone else said they did.
+ */
+function assertMayEditTasks(incident: Incident, actor: string) {
+  if (!incident.assignee) return;
+  if (incident.assignee === actor) return;
+  throw new IncidentForbiddenError(
+    `${incident.id} belongs to ${incident.assignee}. Only they can change its steps — reassign the incident to yourself first if you need to take the work over.`
+  );
+}
+
+/** Applies one checklist change in place and returns the timeline event for it, or null if nothing moved. */
+function applyTask(incident: Incident, task: TaskAction, actor: string, now: string): IncidentEvent | null {
+  if (task.action === 'useDefaults') {
+    if (incident.tasks.length) throw new IncidentInputError('This incident already has steps');
+    incident.tasks = DEFAULT_TASKS.map((text) => newTask(text, actor, now));
+    return event(actor, 'task', { text: `added the standard ${incident.tasks.length}-step checklist` });
+  }
+  if (task.action === 'add') {
+    if (incident.tasks.length >= MAX_TASKS) throw new IncidentInputError(`An incident can hold at most ${MAX_TASKS} steps`);
+    incident.tasks.push(newTask(task.text, actor, now));
+    return event(actor, 'task', { text: `added the step "${task.text}"` });
+  }
+
+  const found = incident.tasks.find((item) => item.id === task.id);
+  if (!found) throw new IncidentInputError('That step is no longer there');
+
+  if (task.action === 'remove') {
+    incident.tasks = incident.tasks.filter((item) => item.id !== task.id);
+    return event(actor, 'task', { text: `removed the step "${found.text}"` });
+  }
+  if (task.action === 'rename') {
+    if (found.text === task.text) return null;
+    const before = found.text;
+    found.text = task.text;
+    return event(actor, 'task', { text: `renamed the step "${before}" to "${task.text}"` });
+  }
+
+  found.done = !found.done;
+  found.doneBy = found.done ? actor : null;
+  found.doneAt = found.done ? now : null;
+  return event(actor, 'task', { text: `${found.done ? 'finished' : 'reopened'} the step "${found.text}"` });
+}
+
 export async function listIncidents(): Promise<Incident[]> {
   return (await readStore()).incidents;
 }
@@ -149,12 +261,15 @@ export async function createIncident(body: unknown): Promise<Incident> {
   const title = cleanTitle(input.title);
   const summary = input.summary === undefined ? '' : cleanText(input.summary, 'Summary', MAX_TEXT);
   const severity = cleanSeverity(input.severity);
-  const assignee = cleanAssignee(input.assignee);
+  const assignee = await checkedAssignee(input.assignee);
   const entities = cleanEntities(input.entities);
   const evidence = cleanEvidence(input.evidence);
+  // The caller may start without the standard checklist; by default it is there, because an incident
+  // with no steps has nothing to finish.
+  const withTasks = input.tasks !== false;
   const actor = await currentActor();
 
-  return withStore((store) => {
+  const created = await withStore((store) => {
     const now = new Date().toISOString();
     const incident: Incident = {
       id: `INC-${String(store.nextNumber).padStart(4, '0')}`,
@@ -169,12 +284,62 @@ export async function createIncident(body: unknown): Promise<Incident> {
       updatedAt: now,
       acknowledgedAt: null,
       closedAt: null,
-      timeline: [event(actor, 'created', evidence ? { text: 'Created from a correlated alert suggestion' } : {})]
+      timeline: [event(actor, 'created', evidence ? { text: 'Created from a correlated alert suggestion' } : {})],
+      tasks: withTasks ? DEFAULT_TASKS.map((text) => newTask(text, actor, now)) : []
     };
     store.nextNumber += 1;
     store.incidents.push(incident);
     return incident;
   });
+
+  await recordAudit({
+    actor,
+    category: 'incidents',
+    action: 'incident.create',
+    summary: `${actor} opened ${created.id} — ${created.title}`,
+    target: created.id,
+    outcome: 'ok',
+    detail: { severity: created.severity, assignee: created.assignee || null, entities: created.entities.length }
+  });
+
+  if (created.assignee) {
+    await notifyUsers([{
+      to: created.assignee,
+      by: actor,
+      kind: 'assigned',
+      incidentId: created.id,
+      incidentTitle: created.title,
+      text: `${actor} opened this and assigned it to you.`
+    }]);
+  }
+  return created;
+}
+
+/**
+ * Removes an incident for good. There is no undo and no archive copy, so the caller must be sure —
+ * the audit trail keeps the fact that it was deleted, by whom, and what it was called, which is all
+ * that survives. Notifications pointing at it go too; a notification about nothing is only noise.
+ */
+export async function deleteIncident(id: string): Promise<{ id: string; title: string; status: IncidentStatus; assignee: string | null }> {
+  const actor = await currentActor();
+  const removed = await withStore((store) => {
+    const incident = store.incidents.find((item) => item.id === id);
+    if (!incident) throw new IncidentNotFoundError(`Incident ${id} not found`);
+    store.incidents = store.incidents.filter((item) => item.id !== id);
+    return { id: incident.id, title: incident.title, status: incident.status, assignee: incident.assignee };
+  });
+
+  await recordAudit({
+    actor,
+    category: 'incidents',
+    action: 'incident.delete',
+    summary: `${actor} deleted ${removed.id} — ${removed.title}`,
+    target: removed.id,
+    outcome: 'ok',
+    detail: { status: removed.status, assignee: removed.assignee }
+  });
+  await forgetIncident(removed.id);
+  return removed;
 }
 
 export async function updateIncident(id: string, body: unknown): Promise<Incident> {
@@ -184,15 +349,16 @@ export async function updateIncident(id: string, body: unknown): Promise<Inciden
   const title = input.title === undefined ? undefined : cleanTitle(input.title);
   const summary = input.summary === undefined ? undefined : cleanText(input.summary, 'Summary', MAX_TEXT);
   const severity = input.severity === undefined ? undefined : cleanSeverity(input.severity);
-  const assignee = input.assignee === undefined ? undefined : cleanAssignee(input.assignee);
+  const assignee = input.assignee === undefined ? undefined : await checkedAssignee(input.assignee);
   const entities = input.entities === undefined ? undefined : cleanEntities(input.entities);
+  const task = cleanTaskAction(input.task);
   let status: IncidentStatus | undefined;
   if (input.status !== undefined) {
     if (!INCIDENT_STATUSES.includes(input.status as IncidentStatus)) throw new IncidentInputError('Invalid status');
     status = input.status as IncidentStatus;
   }
 
-  return withStore((store) => {
+  const update = () => withStore((store) => {
     const incident = store.incidents.find((item) => item.id === id);
     if (!incident) throw new IncidentNotFoundError(`Incident ${id} not found`);
     const now = new Date().toISOString();
@@ -226,12 +392,126 @@ export async function updateIncident(id: string, body: unknown): Promise<Inciden
         incident.entities = entities;
       }
     }
+    if (task) {
+      assertMayEditTasks(incident, actor);
+      const taskEvent = applyTask(incident, task, actor, now);
+      if (taskEvent) added.push(taskEvent);
+    }
     if (note) added.push(event(actor, 'note', { text: note }));
 
     if (added.length) {
       incident.timeline.push(...added);
       incident.updatedAt = now;
     }
-    return incident;
+    return { incident, added };
   });
+
+  let updated: Incident;
+  let changes: IncidentEvent[];
+  try {
+    ({ incident: updated, added: changes } = await update());
+  } catch (error) {
+    // Reaching into someone else's work is worth a line even though nothing changed: it is the
+    // signal a reviewer looks for, and the person refused should not be the only one who knows.
+    if (error instanceof IncidentForbiddenError) {
+      await recordAudit({
+        actor,
+        category: 'incidents',
+        action: 'incident.task',
+        summary: `${actor} was refused a change to the steps on ${id} — they do not own it`,
+        target: id,
+        outcome: 'denied'
+      });
+    }
+    throw error;
+  }
+
+  // The incident's own timeline already holds these; the audit log is the cross-cutting view, so the
+  // same change is written there too, one line per field that actually moved.
+  for (const change of changes) {
+    await recordAudit({
+      actor,
+      category: 'incidents',
+      action: `incident.${change.kind}`,
+      summary: describeChange(actor, updated, change),
+      target: updated.id,
+      outcome: 'ok',
+      // A note or a details edit has no before/after worth keeping, so no detail is attached.
+      ...(change.from || change.to ? { detail: { from: change.from ?? null, to: change.to ?? null } } : {})
+    });
+  }
+  await notifyForChanges(actor, updated, changes);
+  return updated;
+}
+
+/**
+ * Who gets told about an update. The person who made the change is never told about their own work
+ * (notifyUser drops that), so this is about the owner: whoever holds the incident after the change,
+ * plus the previous owner when it moved off them.
+ */
+async function notifyForChanges(actor: string, incident: Incident, changes: IncidentEvent[]) {
+  if (!changes.length) return;
+  const assignment = changes.find((change) => change.kind === 'assignee');
+  const notes: NotifyInput[] = [];
+  const base = { by: actor, incidentId: incident.id, incidentTitle: incident.title };
+
+  if (assignment) {
+    if (assignment.to) notes.push({ ...base, to: assignment.to, kind: 'assigned', text: `${actor} assigned this to you.` });
+    // The previous owner is told too: work leaving their queue is news to them.
+    if (assignment.from) {
+      notes.push({
+        ...base,
+        to: assignment.from,
+        kind: 'unassigned',
+        text: assignment.to ? `${actor} moved this from you to ${assignment.to}.` : `${actor} took this off you.`
+      });
+    }
+  }
+
+  // Progress on work someone owns. Skipped when the same update also reassigned it, so a handover is
+  // one notification rather than three.
+  const owner = incident.assignee;
+  if (owner && !assignment) {
+    for (const change of changes) {
+      if (change.kind === 'status') {
+        notes.push({ ...base, to: owner, kind: 'status', text: `${actor} moved your incident to ${STATUS_LABELS[change.to as IncidentStatus] ?? change.to}.` });
+      } else if (change.kind === 'severity') {
+        notes.push({ ...base, to: owner, kind: 'severity', text: `${actor} changed the severity of your incident from ${change.from} to ${change.to}.` });
+      } else if (change.kind === 'note') {
+        notes.push({ ...base, to: owner, kind: 'note', text: `${actor} left a note on your incident: ${change.text ?? ''}` });
+      }
+    }
+
+    // The one checklist moment worth interrupting someone for: every step is ticked, so the owner
+    // can decide whether to close it. Individual ticks are visible on the page and are not sent.
+    const ticked = changes.some((change) => change.kind === 'task');
+    if (ticked && incident.tasks.length && incident.tasks.every((item) => item.done) && !isClosedStatus(incident.status)) {
+      notes.push({ ...base, to: owner, kind: 'status', text: `Every step on your incident is now done — close it if you agree it is finished.` });
+    }
+  }
+
+  await notifyUsers(notes);
+}
+
+/** The audit log's one-line version of a timeline event. */
+function describeChange(actor: string, incident: Incident, change: IncidentEvent): string {
+  const label = `${incident.id}`;
+  switch (change.kind) {
+    case 'status':
+      return `${actor} moved ${label} from ${STATUS_LABELS[change.from as IncidentStatus] ?? change.from} to ${STATUS_LABELS[change.to as IncidentStatus] ?? change.to}`;
+    case 'severity':
+      return `${actor} changed the severity of ${label} from ${change.from} to ${change.to}`;
+    case 'assignee':
+      return change.to ? `${actor} assigned ${label} to ${change.to}` : `${actor} removed the assignee from ${label}`;
+    case 'note':
+      return `${actor} added a note to ${label}`;
+    case 'entities':
+      return `${actor} changed the entities on ${label}`;
+    case 'details':
+      return `${actor} edited the title or summary of ${label}`;
+    case 'task':
+      return `${actor} ${change.text ?? 'changed a step'} on ${label}`;
+    default:
+      return `${actor} changed ${label}`;
+  }
 }

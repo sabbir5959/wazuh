@@ -8,6 +8,7 @@ import { PageFrame } from '@/components/soc/page-frame';
 import { TimeControls, usePageTime } from '@/components/soc/live-controls';
 import { describeRange } from '@/lib/discover/date-math';
 import { useApi } from '@/components/soc/use-api';
+import { SocPerformance } from './soc-performance';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme';
 import type { AlertRow, AlertTrendPoint, SeverityBucket } from '@/lib/wazuh/types';
 
@@ -21,10 +22,6 @@ const sev = [
   { key: 'medium', label: 'Medium', color: '#e3c200' },
   { key: 'low', label: 'Low', color: '#22c55e' }
 ] as const;
-
-function Unavailable({ title, message }: { title: string; message: string }) {
-  return <div className={panel}><h3 className="text-sm font-medium text-slate-200">{title}</h3><div className="mt-5 flex min-h-36 items-center justify-center rounded-md border border-dashed border-white/10 px-5 text-center text-sm text-slate-500">{message}</div></div>;
-}
 
 function Metric({ label, value, note, icon: Icon, tone }: { label: string; value: string; note: string; icon: typeof Activity; tone: string }) {
   return <div className={panel}><div className="flex items-center justify-between text-sm text-slate-400"><span>{label}</span><Icon className={`h-4 w-4 ${tone}`} /></div><div className="mt-3 text-2xl font-semibold sm:text-3xl tabular-nums text-white">{value}</div><div className="mt-1 text-sm text-slate-500">{note}</div></div>;
@@ -46,6 +43,7 @@ export function AnalystWorkspace() {
   const total = stats.data?.kpis.totalAlerts;
   const severe = (stats.data?.kpis.critical ?? 0) + (stats.data?.kpis.high ?? 0);
   const buckets = stats.data?.severityDistribution ?? [];
+  const tactics = mitre.data?.summary?.topTactics ?? [];
 
   return <PageFrame eyebrow="SOC Analysts" title="Shift handover & triage" description="A live operational view of alert volume, severity, sources, and recent events from Wazuh." actions={<TimeControls time={time} refreshing={stats.loading || alerts.loading} />}>
     <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-4">
@@ -72,14 +70,13 @@ export function AnalystWorkspace() {
       </div>
     </section>
 
-    <section><h2 className="mb-3 text-lg font-semibold text-white">Quality, workload & coverage</h2><div className="grid gap-4 xl:grid-cols-2">
-      <Unavailable title="From alert to incident — this week" message="Incident stage data is not available in the connected Wazuh workflow." />
-      <Unavailable title="Time to acknowledge and resolve" message="Acknowledgement and resolution timestamps are not available from the current alert data." />
-      <Unavailable title="False-positive rate per week" message="False-positive labels are not tracked in the current data source." />
-      <Unavailable title="Alerts closed per analyst — this week" message="Analyst assignment and closure activity are not available in the current data source." />
-      <div className={panel}><h3 className="mb-4 text-sm font-medium text-slate-200">Detection coverage by ATT&CK tactic</h3>{mitre.loading ? <div className="text-sm text-slate-500">Loading ATT&CK tactics…</div> : mitre.data?.summary?.topTactics?.length ? <div className="space-y-3">{mitre.data.summary.topTactics.slice(0, 7).map((row) => { const max = mitre.data?.summary?.topTactics?.[0]?.count ?? 1; return <div key={row.tactic}><div className="mb-1 flex justify-between gap-3 text-sm"><span className="truncate text-slate-300">{row.tactic}</span><span className="tabular-nums text-slate-400">{row.count}</span></div><div className="h-2 rounded bg-white/[0.05]"><div className="h-2 rounded bg-purple-400" style={{ width: `${Math.max(3, row.count / max * 100)}%` }} /></div></div>})}<p className="mt-2 text-xs text-slate-500">ATT&CK mapped alert counts; not a percentage of techniques covered.</p></div> : <div className="py-8 text-center text-sm text-slate-500">No ATT&CK tactic data returned.</div>}</div>
-      <Unavailable title="Escalated incidents — last 7 days" message="Incident records and escalation status are not available in the connected Wazuh workflow." />
+    <SocPerformance timeQuery={time.timeQuery ?? ""} tick={time.tick} alertsTotal={total ?? null} rangeLabel={range} />
+
+    {tactics.length ? (
+    <section><h2 className="mb-3 text-lg font-semibold text-white">Detection coverage</h2><div className="grid gap-4 xl:grid-cols-2">
+      <div className={panel}><h3 className="mb-4 text-sm font-medium text-slate-200">Detection coverage by ATT&CK tactic</h3><div className="space-y-3">{tactics.slice(0, 7).map((row) => { const max = tactics[0]?.count ?? 1; return <div key={row.tactic}><div className="mb-1 flex justify-between gap-3 text-sm"><span className="truncate text-slate-300">{row.tactic}</span><span className="tabular-nums text-slate-400">{row.count}</span></div><div className="h-2 rounded bg-white/[0.05]"><div className="h-2 rounded bg-purple-400" style={{ width: `${Math.max(3, row.count / max * 100)}%` }} /></div></div>})}<p className="mt-2 text-xs text-slate-500">ATT&CK mapped alert counts; not a percentage of techniques covered.</p></div></div>
     </div></section>
+    ) : null}
 
     <section className={panel}><div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="text-lg font-semibold text-white">Recent alerts</h2><p className="text-sm text-slate-500">Latest Wazuh events for the selected period</p></div><Link href={alertsLink} className="text-sm text-brand-300 hover:text-brand-200">All alerts →</Link></div><div className="overflow-x-auto"><table className="min-w-full text-sm"><thead><tr className="border-b border-white/10 text-left text-slate-500"><th className="pb-2 pr-4 font-medium">Time</th><th className="pb-2 pr-4 font-medium">Severity</th><th className="pb-2 pr-4 font-medium">Alert</th><th className="pb-2 pr-4 font-medium">Source</th><th className="pb-2 font-medium">Agent</th></tr></thead><tbody className="divide-y divide-white/[0.06]">{rows.slice(0, 8).map((row, index) => <tr key={`${row.time}-${row.ruleId}-${index}`} className="text-slate-300"><td className="whitespace-nowrap py-2.5 pr-4 text-slate-400">{new Date(row.time).toLocaleString()}</td><td className="py-2.5 pr-4 capitalize">{row.severity}</td><td className="max-w-[30rem] truncate py-2.5 pr-4" title={row.ruleDescription}>{row.ruleDescription}</td><td className="py-2.5 pr-4">{row.product || row.vendor || '—'}</td><td className="py-2.5">{row.agentName || row.agent || '—'}</td></tr>)}</tbody></table>{!alerts.loading && rows.length === 0 ? <p className="py-6 text-center text-sm text-slate-500">No matching alert records.</p> : null}</div></section>
   </PageFrame>;

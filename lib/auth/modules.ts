@@ -24,8 +24,11 @@ export const MODULES = [
   { key: 'response', label: 'Response Actions', group: 'Response', editable: true },
   { key: 'notifications', label: 'Notifications (Discord)', group: 'Response', editable: true },
   { key: 'analysis', label: 'Rules & Noise Analysis', group: 'Analysis', editable: false },
+  { key: 'compliance', label: 'Regulatory Compliance', group: 'Compliance', editable: false },
+  { key: 'sca', label: 'Configuration Assessment', group: 'Compliance', editable: false },
   { key: 'reports', label: 'Reports, Archive & Escalations', group: 'Reporting', editable: true },
   { key: 'management', label: 'Wazuh Management & Health', group: 'Administration', editable: true },
+  { key: 'audit', label: 'Audit Trail', group: 'Administration', editable: false },
   { key: 'users', label: 'Users & Roles', group: 'Administration', editable: true }
 ] as const;
 
@@ -54,7 +57,7 @@ export function cleanPermissions(input: unknown): Permissions {
 // --- Which module a path belongs to --------------------------------------------------------------
 
 /** Pages open to every signed-in user, and pages/APIs open to everyone. */
-export const SIGNED_IN_PAGES = ['/account', '/no-access'];
+export const SIGNED_IN_PAGES = ['/account', '/no-access', '/inbox'];
 export const PUBLIC_PATHS = ['/login', '/api/auth/login'];
 
 const PAGES: Array<{ prefix: string; module: ModuleKey; exact?: boolean }> = [
@@ -75,8 +78,11 @@ const PAGES: Array<{ prefix: string; module: ModuleKey; exact?: boolean }> = [
   { prefix: '/response', module: 'response' },
   { prefix: '/notifications', module: 'notifications' },
   { prefix: '/analysis', module: 'analysis' },
+  { prefix: '/compliance', module: 'compliance' },
+  { prefix: '/sca', module: 'sca' },
   { prefix: '/reports', module: 'reports' },
   { prefix: '/management', module: 'management' },
+  { prefix: '/audit', module: 'audit' },
   { prefix: '/users', module: 'users' }
 ];
 
@@ -92,17 +98,28 @@ const APIS: Array<{ prefix: string; module: ModuleKey; readers?: ModuleKey[] }> 
   { prefix: '/api/threat-hunting', module: 'threatHunting' },
   { prefix: '/api/investigations', module: 'investigations', readers: ['incidents'] },
   { prefix: '/api/network', module: 'network' },
+  // What is inside a machine — its inventory, device facts and enrolment config — belongs to the
+  // Agents module alone. The Overview widening below is for the fleet counts on the dashboard; it
+  // must not hand a role that cannot open the Agents page a host's processes, ports or agent keys.
+  { prefix: '/api/agents/inventory', module: 'agents' },
+  { prefix: '/api/agents/device', module: 'agents' },
+  { prefix: '/api/agents/deploy', module: 'agents' },
   { prefix: '/api/agents', module: 'agents', readers: ['overview'] },
   { prefix: '/api/vulnerabilities', module: 'vulnerabilities', readers: ['overview'] },
   { prefix: '/api/malware', module: 'malware', readers: ['overview'] },
   { prefix: '/api/fim', module: 'fim', readers: ['overview'] },
   { prefix: '/api/mitre', module: 'mitre', readers: ['overview'] },
   { prefix: '/api/threat-intelligence', module: 'threatIntel' },
+  // Aggregate SOC numbers only (no incident detail), so the Shift handover page can show them.
+  { prefix: '/api/incidents/metrics', module: 'incidents', readers: ['overview'] },
   { prefix: '/api/incidents', module: 'incidents' },
   { prefix: '/api/notifications', module: 'notifications' },
   { prefix: '/api/analysis', module: 'analysis' },
+  { prefix: '/api/compliance', module: 'compliance' },
+  { prefix: '/api/sca', module: 'sca' },
   { prefix: '/api/reports', module: 'reports' },
   { prefix: '/api/management', module: 'management' },
+  { prefix: '/api/audit', module: 'audit' },
   { prefix: '/api/users', module: 'users' },
   { prefix: '/api/roles', module: 'users' }
 ];
@@ -110,7 +127,8 @@ const APIS: Array<{ prefix: string; module: ModuleKey; readers?: ModuleKey[] }> 
 /** APIs any signed-in user may call (status bar, IP location, own account). */
 // `/api/management/pulse` is the header health badge: a level and the names of the failing areas
 // only. The figures and log lines behind it stay on `/api/management`, which the module guards.
-const SIGNED_IN_APIS = ['/api/health', '/api/geoip', '/api/auth', '/api/management/pulse'];
+// `/api/my` only ever returns the caller's own rows: the username comes from the session.
+const SIGNED_IN_APIS = ['/api/health', '/api/geoip', '/api/auth', '/api/management/pulse', '/api/my'];
 
 const matches = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 

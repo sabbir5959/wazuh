@@ -9,6 +9,7 @@ import { can, MODULES, pageModule } from '@/lib/auth/modules';
 import { MeProvider, useMe } from '@/components/auth/session-context';
 import { UserMenu } from '@/components/auth/user-menu';
 import { HealthPill } from '@/components/management/health-pill';
+import { NotificationBell } from '@/components/inbox/notification-bell';
 import { SOC_NAV_GROUPS, SOC_FLAT_NAV } from './navigation';
 
 // Pages shown on their own, without the header and sidebar.
@@ -192,6 +193,8 @@ function Shell({ pathname, children }: { pathname: string; children: React.React
         <div className="ml-auto flex items-center gap-2 text-sm text-slate-400">
           <span className="hidden items-center gap-1.5 rounded border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-sky-300 xl:inline-flex">Production / SOC Environment</span>
           <HealthPill linked={Boolean(me && can(me.permissions, 'management', 'view'))} />
+          {/* Only once the session is known, so the bell never polls on the sign-in bounce. */}
+          {me ? <NotificationBell /> : null}
           {renderThemeToggle()}
           <UserMenu />
         </div>

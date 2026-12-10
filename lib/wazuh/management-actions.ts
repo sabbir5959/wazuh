@@ -1,4 +1,5 @@
 import { currentActor } from '../auth/actor';
+import { recordAudit } from './audit-log';
 import { alertsIndex } from './indices';
 import { isIndexerConfigured, requestIndexer, writeIndexer } from './indexer-client';
 import { isManagerConfigured, restartManager } from './manager-client';
@@ -163,14 +164,40 @@ export async function runManagementAction(action: string, payload: Record<string
   if (!ACTIONS.includes(action as ActionName)) throw new ManagementActionError('Unknown action');
   const by = await currentActor();
 
-  const result = await (action === 'clear-write-block'
-    ? clearWriteBlock()
-    : action === 'delete-indices'
-      ? deleteIndices(payload.indices)
-      : restart());
+  const target = action === 'delete-indices' && Array.isArray(payload.indices) ? payload.indices.map(String).join(', ') : null;
+
+  let result: ActionResult;
+  try {
+    result = await (action === 'clear-write-block'
+      ? clearWriteBlock()
+      : action === 'delete-indices'
+        ? deleteIndices(payload.indices)
+        : restart());
+  } catch (error) {
+    // A failed repair is worth the same record as a successful one: it says the attempt was made.
+    await recordAudit({
+      actor: by,
+      category: 'management',
+      action: `management.${action}`,
+      summary: `${by} tried to run "${action}" on Wazuh and it failed`,
+      target,
+      outcome: 'error',
+      detail: { error: error instanceof Error ? error.message : 'unknown' }
+    });
+    throw error;
+  }
 
   // The report is cached for everyone, so the next read must show the result of this change.
   invalidateManagementCache();
   console.log(`[wazuh-management] ${by} ran ${action}: ${result.title} — ${result.detail}`);
+  await recordAudit({
+    actor: by,
+    category: 'management',
+    action: `management.${action}`,
+    summary: `${by} ran "${result.title}" on Wazuh — ${result.detail}`,
+    target,
+    outcome: 'ok',
+    ...(result.freedBytes ? { detail: { freedBytes: result.freedBytes } } : {})
+  });
   return result;
 }

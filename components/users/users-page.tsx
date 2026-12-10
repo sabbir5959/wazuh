@@ -13,7 +13,7 @@ const BUTTON = 'inline-flex items-center gap-1.5 rounded-md border border-white/
 const PRIMARY = 'inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50';
 const ICON_BUTTON = 'inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-40';
 
-type Role = { id: string; name: string; description: string; builtin: boolean; permissions: Permissions; updatedAt: string };
+type Role = { id: string; name: string; description: string; builtin: boolean; permissions: Permissions; updatedAt: string; rank?: number };
 type User = {
   id: string; username: string; name: string; email: string; roleId: string; mustChangePassword: boolean; disabled: boolean;
   createdAt: string; createdBy: string; lastLoginAt: string | null; passwordChangedAt: string | null;
@@ -609,23 +609,35 @@ function RolesTab({ users, roles, editable, reload }: { users: User[]; roles: Ro
     <div className="grid gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
       <aside className="space-y-2">
         {editable ? <button type="button" onClick={() => startNew()} className={`${PRIMARY} w-full justify-center`}><Plus className="h-4 w-4" />New role</button> : null}
+        {/* The list arrives in ladder order from the server: intern at the top, platform owner at
+            the bottom, then anything you made yourself. */}
+        <p className="px-1 pt-1 text-xs font-medium uppercase tracking-wide text-slate-500">The ladder</p>
         <ul className="space-y-1.5">
-          {roles.map((role) => (
-            <li key={role.id}>
-              <button
-                type="button"
-                onClick={() => { setSelected(role.id); setMessage(null); }}
-                aria-current={selected === role.id ? 'true' : undefined}
-                className={`w-full rounded-md border px-3 py-2.5 text-left transition ${selected === role.id ? 'border-brand-500/50 bg-brand-500/10' : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-white">{role.name}</span>
-                  {role.id === ADMIN_ROLE ? <Lock className="h-3.5 w-3.5 shrink-0 text-slate-500" /> : null}
-                </div>
-                <div className="mt-0.5 text-xs text-slate-500">{counts[role.id] ?? 0} user{counts[role.id] === 1 ? '' : 's'}{role.builtin ? ' · built-in' : ' · custom'}</div>
-              </button>
-            </li>
-          ))}
+          {roles.map((role, index) => {
+            const custom = !role.builtin;
+            return (
+              <li key={role.id}>
+                {custom && roles[index - 1]?.builtin ? (
+                  <p className="px-1 pb-1 pt-3 text-xs font-medium uppercase tracking-wide text-slate-500">Your own roles</p>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => { setSelected(role.id); setMessage(null); }}
+                  aria-current={selected === role.id ? 'true' : undefined}
+                  className={`w-full rounded-md border px-3 py-2.5 text-left transition ${selected === role.id ? 'border-brand-500/50 bg-brand-500/10' : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'}`}
+                >
+                  <div className="flex items-center gap-2">
+                    {role.builtin ? (
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-[11px] tabular-nums text-slate-400">{index + 1}</span>
+                    ) : null}
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-white">{role.name}</span>
+                    {role.id === ADMIN_ROLE ? <Lock className="h-3.5 w-3.5 shrink-0 text-slate-500" /> : null}
+                  </div>
+                  <div className={`mt-0.5 text-xs text-slate-500 ${role.builtin ? 'pl-7' : ''}`}>{counts[role.id] ?? 0} user{counts[role.id] === 1 ? '' : 's'}{role.builtin ? ' · built-in' : ' · custom'}</div>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </aside>
 

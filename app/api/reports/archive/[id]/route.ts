@@ -4,6 +4,8 @@ import { readStore as readNotificationStore } from '@/lib/wazuh/notification-set
 import { getPlatformSettings } from '@/lib/wazuh/platform-settings';
 import { deleteArchived, getArchived } from '@/lib/wazuh/report-archive';
 import { archiveError } from '../helpers';
+import { currentActor } from '@/lib/auth/actor';
+import { recordAudit } from '@/lib/wazuh/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +24,19 @@ export async function GET(_request: NextRequest, { params }: Context) {
 export async function DELETE(_request: NextRequest, { params }: Context) {
   try {
     const { id } = await params;
+    // Read the title before it is gone, so the record names the report and not just its id.
+    const record = await getArchived(id).catch(() => null);
     await deleteArchived(id);
+    const actor = await currentActor();
+    await recordAudit({
+      actor,
+      category: 'reports',
+      action: 'report.delete',
+      summary: `${actor} deleted the archived report "${record?.title ?? id}"`,
+      target: id,
+      outcome: 'ok',
+      ...(record ? { detail: { kind: record.kind, createdBy: record.createdBy } } : {})
+    });
     return jsonOk({ status: 'connected', ok: true });
   } catch (error) {
     return archiveError(error, 'Deleting the report');

@@ -60,7 +60,9 @@ async function authenticate(): Promise<string> {
   return token;
 }
 
-async function requestManager<T>(path: string, init?: RequestInit, retry = true): Promise<ManagerRequestResult<T>> {
+// Exported so modules that only read one Manager endpoint (SCA, for example) can live in their own
+// file instead of growing this one; authentication and token refresh stay here.
+export async function requestManager<T>(path: string, init?: RequestInit, retry = true): Promise<ManagerRequestResult<T>> {
   const config = getManagerConfig();
   if (!config.baseUrl) {
     throw new Error('Wazuh Manager not configured');

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from 'react';
-import { X } from 'lucide-react';
-import { STATUS_LABELS, type Incident, type IncidentStatus } from '@/lib/wazuh/incident-types';
+import { CheckCircle2, X } from 'lucide-react';
+import { STATUS_LABELS, incidentProgress, type Incident, type IncidentStatus } from '@/lib/wazuh/incident-types';
 import { ENTITY_TYPES, parseEntity, type Entity, type EntityType } from '@/lib/wazuh/investigation-entities';
 import { SEVERITY_LABELS, severityLabelTitle } from '@/lib/wazuh/severity';
 import type { SeverityLabel } from '@/lib/wazuh/types';
@@ -35,6 +35,44 @@ export function SeverityBadge({ severity }: { severity: SeverityLabel }) {
 
 export function StatusBadge({ status }: { status: IncidentStatus }) {
   return <span className={`inline-flex shrink-0 rounded border px-2 py-0.5 text-sm font-medium ${STATUS_BADGE[status]}`}>{STATUS_LABELS[status]}</span>;
+}
+
+/** Bar colour follows the status, so the row reads the same way the badge does. */
+const PROGRESS_FILL: Record<IncidentStatus, string> = {
+  open: 'bg-red-400',
+  investigating: 'bg-brand-400',
+  contained: 'bg-yellow-400',
+  resolved: 'bg-emerald-400',
+  false_positive: 'bg-slate-400'
+};
+
+/**
+ * How far along one incident is, as a line that fills. An open incident never fills completely, even
+ * with every step ticked — closing it is what finishes it, and the bar should not say otherwise.
+ */
+export function ProgressBar({ incident, className = '' }: { incident: Pick<Incident, 'status' | 'tasks'>; className?: string }) {
+  const progress = incidentProgress(incident);
+  return (
+    <div className={className}>
+      <div
+        className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]"
+        role="progressbar"
+        aria-valuenow={progress.percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={`Progress: ${progress.label}`}
+        title={progress.basis === 'checklist' ? `${progress.label} done` : `No checklist — this is the ${progress.label.toLowerCase()} stage`}
+      >
+        <div className={`h-full rounded-full transition-[width] ${PROGRESS_FILL[incident.status]}`} style={{ width: `${Math.max(progress.percent, 2)}%` }} />
+      </div>
+      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+        {progress.complete ? <CheckCircle2 className="h-3 w-3 text-emerald-400" /> : null}
+        <span>{progress.label}</span>
+        {/* An incident with no steps cannot be measured, and saying so beats a number nobody can trust. */}
+        {progress.basis === 'stage' && !progress.complete ? <span className="text-slate-600">· no checklist</span> : null}
+      </div>
+    </div>
+  );
 }
 
 export function ErrorBanner({ message }: { message: string }) {

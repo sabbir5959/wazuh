@@ -44,6 +44,24 @@ export async function middleware(request: NextRequest) {
   const passwordPages = pathname === CHANGE_PASSWORD || pathname.startsWith('/api/auth/');
   if (user.mustChangePassword && !passwordPages) return deny(request, 403, 'Change your password first', CHANGE_PASSWORD);
   if (!allowed(permissions, pathname, request.method)) {
+    // Someone with an account reaching for something their role does not cover. Rare by definition,
+    // so recording every one of these is cheap and is exactly what a reviewer wants to see later.
+    // The import is lazy so the audit module is only loaded on the path that needs it.
+    try {
+      const { writeAudit } = await import('@/lib/wazuh/audit-log');
+      await writeAudit({
+        actor: user.username,
+        ip: request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || request.headers.get('x-real-ip'),
+        category: 'access',
+        action: 'access.denied',
+        summary: `${user.username} was refused ${request.method} ${pathname} — their role does not cover it`,
+        target: pathname,
+        outcome: 'denied',
+        detail: { method: request.method, role: user.roleId }
+      });
+    } catch (error) {
+      console.error('Audit of a refused request failed', error);
+    }
     // The home page sends a role without Overview to the first page it can open.
     const home = homeFor(permissions);
     return deny(request, 403, 'Your role does not allow this', pathname === '/' && home !== '/' ? home : '/no-access');

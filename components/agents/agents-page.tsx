@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react';
 import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2, Clock, Plus, Search, Server, Users, WifiOff, X } from 'lucide-react';
 import { PageFrame } from '@/components/soc/page-frame';
 import { DeployAgentDrawer } from '@/components/agents/deploy-agent-drawer';
+import { AgentInventory, formatInventoryTime } from '@/components/agents/agent-inventory';
 import { TimeControls, usePageTime } from '@/components/soc/live-controls';
 import { describeRange, type TimeBounds } from '@/lib/discover/date-math';
 import { useApi } from '@/components/soc/use-api';
@@ -182,16 +183,6 @@ function DetailRow({ label, value, mono = false }: { label: string; value: strin
   );
 }
 
-// Syscollector reports times as ISO, "YYYY/MM/DD HH:MM:SS" (rpm, scans) or "YYYYMMDD" (Windows installers).
-function formatInventoryTime(value: string | null | undefined) {
-  if (!value?.trim()) return null;
-  const compact = value.match(/^(\d{4})(\d{2})(\d{2})$/);
-  const normalized = compact ? `${compact[1]}-${compact[2]}-${compact[3]}` : value.replace(/^(\d{4})\/(\d{2})\/(\d{2})\s+/, '$1-$2-$3T');
-  const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) return value;
-  return compact ? date.toLocaleDateString() : `${timeAgo(date.toISOString())} · ${date.toLocaleString()}`;
-}
-
 function formatRam(kb: number | null) {
   if (!kb) return 'N/A';
   const gb = kb / 1024 / 1024;
@@ -289,6 +280,8 @@ function AgentDrawer({ agent, range, timeQuery, onClose }: { agent: AgentView; r
           </div>
 
           <DeviceSection agentId={agent.id} />
+
+          <AgentInventory agentId={agent.id} os={agent.os} />
 
           <div>
             <div className="mb-3 flex items-center justify-between">

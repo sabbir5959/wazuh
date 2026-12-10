@@ -5,6 +5,9 @@ import { getPlatformSettings, saveEmailSettings } from '@/lib/wazuh/platform-set
 import { senderPreview } from '@/lib/wazuh/report-email';
 import { archiveError, readJson } from '../../archive/helpers';
 
+import { currentActor } from '@/lib/auth/actor';
+import { recordAudit } from '@/lib/wazuh/audit-log';
+
 export const dynamic = 'force-dynamic';
 
 const smtp = () => {
@@ -23,6 +26,16 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   try {
     const email = await saveEmailSettings(await readJson(request));
+    const actor = await currentActor();
+    await recordAudit({
+      actor,
+      category: 'reports',
+      action: 'report.emailSettings',
+      summary: `${actor} saved the report email settings — the daily report is ${email.dailyEnabled ? 'emailed' : 'not emailed'} to ${email.to.length} recipient${email.to.length === 1 ? '' : 's'}`,
+      target: 'report-email',
+      outcome: 'ok',
+      detail: { dailyEnabled: email.dailyEnabled, recipients: email.to.length, cc: email.cc.length }
+    });
     return jsonOk({ status: 'connected', email, smtp: smtp(), sentAs: await senderPreview() });
   } catch (error) {
     return archiveError(error, 'Saving email settings');

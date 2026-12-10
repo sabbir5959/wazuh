@@ -2,7 +2,7 @@ import { randomBytes, randomInt, randomUUID, scrypt as scryptCb, timingSafeEqual
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { can, cleanPermissions, fullPermissions, type Permissions } from './modules';
+import { can, cleanPermissions, fullPermissions, type ModuleKey, type Permissions } from './modules';
 
 // Dashboard user accounts and roles, stored as JSON in INCIDENTS_DATA_DIR/auth.json next to the
 // other stores. Passwords are kept only as scrypt hashes: nobody (admins included) can read one
@@ -18,7 +18,16 @@ export class AuthNotFoundError extends Error {}
 export const ADMIN_ROLE_ID = 'administrator';
 export const MIN_PASSWORD = 10;
 
-export type Role = { id: string; name: string; description: string; builtin: boolean; permissions: Permissions; updatedAt: string };
+export type Role = {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  permissions: Permissions;
+  updatedAt: string;
+  /** Where the role sits on the ladder, lowest first. Roles you create yourself sort after these. */
+  rank: number;
+};
 
 export type User = {
   id: string;
@@ -49,20 +58,113 @@ const storePath = () => path.join(dataDir(), 'auth.json');
 
 // --- Default roles ------------------------------------------------------------------------------
 
-function role(id: string, name: string, description: string, grants: Partial<Permissions>, base: 'none' | 'view' = 'view'): Role {
-  return { id, name, description, builtin: true, permissions: { ...fullPermissions(base), users: 'none', ...grants }, updatedAt: new Date(0).toISOString() };
+// The seats a SOC actually has, lowest to highest. Each one is a real job, not a permission bundle:
+// a new joiner starts at the bottom and is moved up as they are trusted with more.
+//
+// Permissions are listed in full rather than inherited from a permissive base, so adding a new
+// module never silently grants it to everyone — a module nobody names stays "none". Threat Hunter
+// and Detection Engineer are specialist tracks beside L3, not steps above it; Administrator is the
+// platform owner rather than a rank.
+
+/** The monitoring surfaces every SOC seat above intern can read. */
+const SOC_READ: ModuleKey[] = [
+  'overview', 'logs', 'threatHunting', 'investigations', 'network', 'agents',
+  'vulnerabilities', 'malware', 'fim', 'mitre', 'threatIntel', 'analysis'
+];
+
+const at = (level: 'view' | 'edit', ...modules: ModuleKey[]) =>
+  Object.fromEntries(modules.map((key) => [key, level])) as Partial<Permissions>;
+
+function role(id: string, rank: number, name: string, description: string, grants: Partial<Permissions>): Role {
+  // cleanPermissions fills every module this role did not name with "none" and caps a module that
+  // has nothing to change at "view", so a typo can only ever remove access, never add it.
+  return { id, rank, name, description, builtin: true, permissions: cleanPermissions(grants), updatedAt: new Date(0).toISOString() };
 }
 
 export function defaultRoles(): Role[] {
   return [
-    { id: ADMIN_ROLE_ID, name: 'Administrator', description: 'Full access, including users and roles.', builtin: true, permissions: fullPermissions('edit'), updatedAt: new Date(0).toISOString() },
-    role('soc-manager', 'SOC Manager', 'Runs the SOC: everything except managing users.', { incidents: 'edit', response: 'edit', notifications: 'edit', reports: 'edit' }),
-    role('soc-analyst-l3', 'SOC Analyst L3 / Incident Responder', 'Leads incidents and response actions; sends reports and escalations.', { incidents: 'edit', response: 'edit', reports: 'edit', notifications: 'view' }),
-    role('soc-analyst-l2', 'SOC Analyst L2', 'Investigates and works incidents; creates reports and escalations.', { incidents: 'edit', reports: 'edit', response: 'view', notifications: 'view' }),
-    role('soc-analyst-l1', 'SOC Analyst L1', 'Triage: watches alerts, opens and updates incidents, escalates to seniors.', { incidents: 'edit', reports: 'edit', response: 'none', notifications: 'none' }),
-    role('threat-hunter', 'Threat Hunter', 'Hunts across all data; read access to incidents and reports.', { incidents: 'view', reports: 'view', response: 'none', notifications: 'none' }),
-    role('read-only', 'Read-only (Trainee)', 'New joiners: can look at logs and dashboards only, cannot change anything.', { overview: 'view', logs: 'view', mitre: 'view', vulnerabilities: 'view', malware: 'view', fim: 'view' }, 'none')
+    role('read-only', 10, 'SOC Intern / Trainee',
+      'Shadowing the shift. Reads dashboards, logs and detections to learn the environment. No incidents, no response, no settings.',
+      at('view', 'overview', 'logs', 'mitre', 'vulnerabilities', 'malware', 'fim')),
+
+    role('soc-analyst-l1', 20, 'SOC Analyst L1 — Triage',
+      'Watches the alert queue. Opens incidents, does first triage, and escalates anything real to L2. Writes escalation reports.',
+      { ...at('view', ...SOC_READ), ...at('edit', 'incidents', 'reports') }),
+
+    role('soc-analyst-l2', 30, 'SOC Analyst L2 — Investigation',
+      'Takes what L1 escalates and investigates it properly: hunting, pivots, compliance and hardening evidence. Sees response actions but does not run them.',
+      { ...at('view', ...SOC_READ), ...at('edit', 'incidents', 'reports'), ...at('view', 'response', 'notifications', 'compliance', 'sca') }),
+
+    role('soc-analyst-l3', 40, 'SOC Analyst L3 — Incident Response',
+      'Owns major incidents end to end and runs containment on the estate. The first seat that can act on a machine, not just report on it.',
+      { ...at('view', ...SOC_READ), ...at('edit', 'incidents', 'reports', 'response'), ...at('view', 'notifications', 'compliance', 'sca') }),
+
+    role('threat-hunter', 50, 'Threat Hunter',
+      'Specialist track beside L3. Hunts proactively across every data source and writes up what they find. Reads incidents rather than working them.',
+      { ...at('view', ...SOC_READ), ...at('edit', 'reports'), ...at('view', 'incidents', 'sca') }),
+
+    role('detection-engineer', 60, 'Detection Engineer',
+      'Specialist track beside L3. Tunes rules and decoders, cuts the noise L1 is drowning in, and keeps the Wazuh platform itself healthy.',
+      { ...at('view', ...SOC_READ), ...at('edit', 'management', 'notifications'), ...at('view', 'incidents', 'reports', 'compliance', 'sca') }),
+
+    role('soc-manager', 70, 'SOC Manager / Shift Lead',
+      'Runs the shift: assigns work, approves escalations, signs off reports, and reads the audit trail to see who did what. Cannot create or change accounts.',
+      { ...at('view', ...SOC_READ), ...at('edit', 'incidents', 'response', 'notifications', 'reports'), ...at('view', 'compliance', 'sca', 'management', 'audit') }),
+
+    role('ciso', 80, 'Head of Security / CISO',
+      'Oversight, not operations. Reads everything — incidents, compliance evidence, hardening, the audit trail and who holds which role — and sends reports. Changes nothing in the SOC.',
+      { ...at('view', ...SOC_READ), ...at('edit', 'reports'), ...at('view', 'incidents', 'response', 'notifications', 'compliance', 'sca', 'management', 'audit', 'users') }),
+
+    {
+      id: ADMIN_ROLE_ID,
+      rank: 90,
+      name: 'Administrator',
+      description: 'Platform owner: full access, including accounts and roles. Not a SOC rank — give it to whoever runs this dashboard, and keep it to as few people as possible.',
+      builtin: true,
+      permissions: fullPermissions('edit'),
+      updatedAt: new Date(0).toISOString()
+    }
   ];
+}
+
+/** Lowest rank first; anything without one (a role you made yourself) sorts after the ladder. */
+export const byRank = (a: Role, b: Role) => (a.rank ?? 1000) - (b.rank ?? 1000) || a.name.localeCompare(b.name);
+
+/**
+ * Brings an existing auth.json up to date with the ladder above. Built-in roles that are missing are
+ * added; ones still exactly as they shipped are refreshed. A built-in someone has edited is left
+ * alone — their tuning is a decision, and silently reverting it would be worse than being out of
+ * date. Custom roles are never touched, and no user's roleId ever changes.
+ */
+export async function syncBuiltinRoles(): Promise<{ added: string[]; refreshed: string[]; kept: string[] }> {
+  const untouched = (role: Role) => Date.parse(role.updatedAt) === 0;
+  const result = { added: [] as string[], refreshed: [] as string[], kept: [] as string[] };
+
+  await withStore((store) => {
+    let nextRank = 100;
+    for (const fresh of defaultRoles()) {
+      const existing = store.roles.find((item) => item.id === fresh.id);
+      if (!existing) {
+        store.roles.push(fresh);
+        result.added.push(fresh.name);
+      } else if (existing.id === ADMIN_ROLE_ID || untouched(existing)) {
+        // The Administrator role is always the full set, so there is nothing of anyone's to lose.
+        Object.assign(existing, fresh);
+        result.refreshed.push(fresh.name);
+      } else {
+        // Keep their version, but still give it a place in the order.
+        existing.rank ??= fresh.rank;
+        existing.builtin = true;
+        result.kept.push(existing.name);
+      }
+    }
+    // Roles someone created themselves sit after the ladder, keeping the order they are in now.
+    store.roles.sort(byRank);
+    store.roles.filter((item) => !item.builtin).forEach((item) => { item.rank = nextRank; nextRank += 10; });
+    store.roles.sort(byRank);
+  });
+
+  return result;
 }
 
 // --- File access --------------------------------------------------------------------------------
@@ -82,7 +184,14 @@ async function readStore(): Promise<StoreFile> {
   // A damaged file throws instead of being treated as empty, so a later write cannot wipe accounts.
   const parsed = JSON.parse(await readFile(storePath(), 'utf8')) as StoreFile;
   if (!Array.isArray(parsed.users) || !Array.isArray(parsed.roles)) throw new Error('Auth store is malformed');
-  parsed.roles = parsed.roles.map((item) => ({ ...item, permissions: item.id === ADMIN_ROLE_ID ? fullPermissions('edit') : cleanPermissions(item.permissions) }));
+  // Files written before roles were ordered carry no rank; the ladder's own order fills it in, and
+  // anything unknown sorts after it. syncBuiltinRoles() writes the value back on the next start.
+  const ladder = new Map(defaultRoles().map((item) => [item.id, item.rank]));
+  parsed.roles = parsed.roles.map((item) => ({
+    ...item,
+    rank: typeof item.rank === 'number' ? item.rank : ladder.get(item.id) ?? 1000,
+    permissions: item.id === ADMIN_ROLE_ID ? fullPermissions('edit') : cleanPermissions(item.permissions)
+  }));
   shared.__authCache = { mtimeMs, store: parsed };
   return structuredClone(parsed);
 }
@@ -190,7 +299,7 @@ export async function listUsers() {
 }
 
 export async function listRoles() {
-  return (await readStore()).roles;
+  return [...(await readStore()).roles].sort(byRank);
 }
 
 /** For the session check: the user with their role's permissions, or null if unusable. */
@@ -321,7 +430,9 @@ export async function createRole(body: Record<string, unknown>) {
   const input = cleanRoleInput(body);
   return withStore((store) => {
     if (store.roles.some((item) => item.name.toLowerCase() === input.name.toLowerCase())) throw new AuthInputError('A role with that name already exists');
-    const created: Role = { id: randomUUID(), ...input, builtin: false, updatedAt: new Date().toISOString() };
+    // A role you make yourself sits after the built-in ladder, in the order you made them.
+    const rank = Math.max(100, ...store.roles.map((item) => item.rank ?? 0)) + 10;
+    const created: Role = { id: randomUUID(), ...input, builtin: false, rank, updatedAt: new Date().toISOString() };
     store.roles.push(created);
     return created;
   });

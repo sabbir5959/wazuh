@@ -7,14 +7,18 @@ import {
   Bug,
   Bell,
   ClipboardList,
+  FileClock,
   FileSearch,
   FolderTree,
   Gauge,
+  Inbox,
   Layers3,
   LifeBuoy,
   SlidersHorizontal,
   Network,
   Radar,
+  ScrollText,
+  ShieldCheck,
   Users,
   Shield,
   Siren,
@@ -43,7 +47,9 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
     label: 'Overview',
     items: [
       { label: 'Overview', href: '/', description: 'SOC command center', icon: Gauge, exact: true },
-      { label: 'SOC Analysts', href: '/analyst', description: 'Shift handover and triage metrics', icon: Users, exact: true }
+      { label: 'SOC Analysts', href: '/analyst', description: 'Shift handover and triage metrics', icon: Users, exact: true },
+      // Open to every signed-in account: it only ever shows the caller's own work.
+      { label: 'My Work', href: '/inbox', description: 'Incidents assigned to you and your notifications', icon: Inbox }
     ]
   },
   {
@@ -92,6 +98,13 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
     ]
   },
   {
+    label: 'Compliance',
+    items: [
+      { label: 'Regulatory Compliance', href: '/compliance', description: 'PCI DSS, GDPR, HIPAA, NIST, SOC 2', icon: ScrollText },
+      { label: 'Configuration Assessment', href: '/sca', description: 'CIS benchmarks and hardening gaps', icon: ShieldCheck }
+    ]
+  },
+  {
     label: 'Reporting',
     items: [
       { label: 'Reports', href: '/reports', description: 'Build a SOC report', icon: Archive, exact: true },
@@ -104,7 +117,8 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
     label: 'Administration',
     items: [
       { label: 'Wazuh Management', href: '/management', description: 'Storage, log writing and Discover health', icon: HeartPulse },
-      { label: 'Users & Roles', href: '/users', description: 'Accounts, roles and access', icon: UserCog }
+      { label: 'Users & Roles', href: '/users', description: 'Accounts, roles and access', icon: UserCog },
+      { label: 'Audit Trail', href: '/audit', description: 'Who changed what in this dashboard', icon: FileClock }
     ]
   }
 ];

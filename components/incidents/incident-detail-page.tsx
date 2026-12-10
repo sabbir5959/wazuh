@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, Loader2, MessageSquarePlus, Pencil, RefreshCw } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, ArrowRight, Loader2, MessageSquarePlus, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import { PageFrame } from '@/components/soc/page-frame';
 import { useMe } from '@/components/auth/session-context';
@@ -14,7 +15,10 @@ import type { Entity } from '@/lib/wazuh/investigation-entities';
 import { timeAgo } from '@/lib/wazuh/priority';
 import { severityLabelFromLevel, severityLabelTitle } from '@/lib/wazuh/severity';
 import type { SeverityLabel } from '@/lib/wazuh/types';
-import { EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, SECONDARY_BUTTON, SeverityBadge, SeveritySelect, StatusBadge, entityLabel, sendIncident } from './incident-ui';
+import { EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, ProgressBar, SECONDARY_BUTTON, SeverityBadge, SeveritySelect, StatusBadge, entityLabel, sendIncident } from './incident-ui';
+import { AssigneeSelect, useAssignees } from './assignee-select';
+import { TaskChecklist } from './task-checklist';
+import { confirmDialog } from '@/components/soc/confirm-dialog';
 
 type IncidentPayload = { status: 'connected'; incident: Incident };
 type EvidencePayload = (Investigation & { status: 'connected' }) | { status: 'error'; message: string };
@@ -250,11 +254,8 @@ function Activity({ incident, busy, onSave }: { incident: Incident; busy: boolea
 function Controls({ incident, busy, onSave }: { incident: Incident; busy: boolean; onSave: (patch: Patch) => Promise<boolean> }) {
   const [closing, setClosing] = useState<IncidentStatus | null>(null);
   const [closeNote, setCloseNote] = useState('');
-  const [assignee, setAssignee] = useState(incident.assignee ?? '');
   const me = useMe().me?.user.username;
-
-  // Keep the field in step when another analyst reassigns the incident.
-  useEffect(() => setAssignee(incident.assignee ?? ''), [incident.assignee]);
+  const assignees = useAssignees();
 
   const changeStatus = (status: IncidentStatus) => {
     if (isClosedStatus(status)) {
@@ -308,19 +309,21 @@ function Controls({ incident, busy, onSave }: { incident: Incident; busy: boolea
 
       <div>
         <label htmlFor="incident-owner" className="block text-sm text-slate-400">Owner</label>
-        <input
-          id="incident-owner"
-          maxLength={80}
-          value={assignee}
-          onChange={(event) => setAssignee(event.target.value)}
-          onBlur={() => { if (assignee.trim() !== (incident.assignee ?? '')) void onSave({ assignee }); }}
-          onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-          placeholder="Unassigned"
-          className={`${FIELD} mt-1`}
-        />
-        {me && incident.assignee !== me ? (
-          <button type="button" disabled={busy} onClick={() => void onSave({ assignee: me })} className="mt-1 text-sm text-brand-300 hover:text-brand-200 disabled:opacity-50">Assign to me</button>
-        ) : null}
+        <div className="mt-1">
+          {/* Saved on pick, not on blur: an assignment sends the new owner a notification, so it
+              should not depend on the analyst remembering to click away from the field. */}
+          <AssigneeSelect
+            id="incident-owner"
+            value={incident.assignee ?? ''}
+            disabled={busy}
+            me={me}
+            candidates={assignees.list}
+            loading={assignees.loading}
+            error={assignees.error}
+            onChange={(next) => { if (next !== (incident.assignee ?? '')) void onSave({ assignee: next }); }}
+          />
+        </div>
+        <p className="mt-1.5 text-xs text-slate-500">The new owner is notified in the dashboard, and sees this incident in their My Work queue.</p>
       </div>
 
       <div>
@@ -340,8 +343,61 @@ function Controls({ incident, busy, onSave }: { incident: Incident; busy: boolea
   );
 }
 
+/** Deleting an incident is the one thing here that cannot be undone, so it sits on its own. */
+function DangerZone({ incident }: { incident: Incident }) {
+  const router = useRouter();
+  const [removing, setRemoving] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  const remove = async () => {
+    const ok = await confirmDialog({
+      title: `Delete ${incident.id}?`,
+      message: (
+        <>
+          <strong className="text-slate-200">{incident.title}</strong> and its whole timeline go for good — there is no undo and no archived copy.
+          The audit trail keeps a line saying you deleted it. Close it as <em>Resolved</em> or <em>False positive</em> instead if you want to keep the record.
+        </>
+      ),
+      confirmLabel: 'Delete for good',
+      tone: 'danger'
+    });
+    if (!ok) return;
+    setRemoving(true);
+    setFailed(null);
+    try {
+      const response = await fetch(`/api/incidents/${encodeURIComponent(incident.id)}`, { method: 'DELETE' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload?.status === 'error') throw new Error(payload?.message || `Delete failed (${response.status})`);
+      router.push('/incidents');
+      router.refresh();
+    } catch (reason) {
+      setFailed(reason instanceof Error ? reason.message : 'Unable to delete this incident');
+      setRemoving(false);
+    }
+  };
+
+  return (
+    <section className="rounded-lg border border-red-500/20 bg-red-500/[0.04] p-4 sm:p-5">
+      <h2 className="text-sm font-semibold text-red-200">Delete this incident</h2>
+      <p className="mt-1 text-sm text-slate-400">Only for one opened by mistake or a duplicate. Work that really happened belongs closed, not deleted.</p>
+      {failed ? <p className="mt-2 text-sm text-red-300">{failed}</p> : null}
+      <button
+        type="button"
+        disabled={removing}
+        onClick={() => void remove()}
+        className="mt-3 inline-flex items-center gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200 hover:bg-red-500/20 disabled:opacity-50"
+      >
+        {removing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}Delete {incident.id}
+      </button>
+    </section>
+  );
+}
+
 export function IncidentDetailPage({ id }: { id: string }) {
   const [tick, setTick] = useState(0);
+  const me = useMe();
+  const canEdit = me.can('incidents', 'edit');
+  const myName = me.me?.user.username ?? null;
   const { data, initialLoading, error } = useApi<IncidentPayload>(`/api/incidents/${encodeURIComponent(id)}`, tick);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -382,19 +438,32 @@ export function IncidentDetailPage({ id }: { id: string }) {
 
   return (
     <PageFrame eyebrow={`Incident ${incident.id}`} title={incident.title} actions={backLink}>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <SeverityBadge severity={incident.severity} />
         <StatusBadge status={incident.status} />
         <span className="text-sm text-slate-400">{incident.assignee ? `Owner: ${incident.assignee}` : 'Unassigned'}</span>
+        <ProgressBar incident={incident} className="w-full max-w-xs" />
       </div>
       {saveError ? <ErrorBanner message={saveError} /> : null}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
           <Details incident={incident} busy={busy} onSave={save} />
+          {/* The steps belong to whoever owns the incident; an unowned one is open to any editor. */}
+          <TaskChecklist
+            incident={incident}
+            busy={busy}
+            canEdit={canEdit && (!incident.assignee || incident.assignee === myName)}
+            roleCanEdit={canEdit}
+            me={myName}
+            onSave={save}
+          />
           <Evidence incident={incident} />
           <Activity incident={incident} busy={busy} onSave={save} />
         </div>
-        <Controls incident={incident} busy={busy} onSave={save} />
+        <div className="space-y-4">
+          <Controls incident={incident} busy={busy} onSave={save} />
+          {canEdit ? <DangerZone incident={incident} /> : null}
+        </div>
       </div>
     </PageFrame>
   );

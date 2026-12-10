@@ -135,6 +135,72 @@ export type AgentDevice = {
   scanTime: string | null;
 };
 
+// Per-agent inventory the agent's syscollector module already collects but the Device panel does not
+// show: what is installed, what is running, what is listening, and (Windows) which patches are on.
+export const AGENT_INVENTORY_KINDS = ['packages', 'processes', 'ports', 'hotfixes'] as const;
+export type AgentInventoryKind = (typeof AGENT_INVENTORY_KINDS)[number];
+
+export type AgentPackageRow = {
+  name: string;
+  version: string | null;
+  architecture: string | null;
+  vendor: string | null;
+  format: string | null;
+  sizeBytes: number | null;
+  installTime: string | null;
+  location: string | null;
+};
+
+export type AgentProcessRow = {
+  pid: string;
+  ppid: string | null;
+  name: string;
+  user: string | null;
+  state: string | null;
+  cmd: string | null;
+  startTime: string | null;
+  residentKb: number | null;
+  threads: number | null;
+};
+
+export type AgentPortRow = {
+  protocol: string | null;
+  localIp: string | null;
+  localPort: number | null;
+  remoteIp: string | null;
+  remotePort: number | null;
+  state: string | null;
+  process: string | null;
+  pid: string | null;
+  // A listening socket bound to 0.0.0.0 / :: answers the whole network; bound to loopback it does not.
+  reach: 'network' | 'local' | 'unknown';
+  // Set when a listening port is a service worth questioning on a payment network.
+  notable: string | null;
+};
+
+export type AgentHotfixRow = {
+  hotfix: string;
+  scanTime: string | null;
+};
+
+type AgentInventoryMeta = {
+  status: ApiMode;
+  message: string;
+  agentId: string;
+  // Rows the agent reports in total for this section, before paging; null when the Manager omits it.
+  total: number | null;
+  offset: number;
+  limit: number;
+  search: string;
+  scanTime: string | null;
+};
+
+export type AgentInventoryPage =
+  | (AgentInventoryMeta & { kind: 'packages'; rows: AgentPackageRow[] })
+  | (AgentInventoryMeta & { kind: 'processes'; rows: AgentProcessRow[] })
+  | (AgentInventoryMeta & { kind: 'ports'; rows: AgentPortRow[] })
+  | (AgentInventoryMeta & { kind: 'hotfixes'; rows: AgentHotfixRow[] });
+
 export type AgentSummary = {
   status: ApiMode;
   message: string;
