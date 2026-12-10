@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { CheckCircle2, ChevronDown, Loader2, Mail, MessageSquare, Save, Send, XCircle } from 'lucide-react';
 import { PageFrame } from '@/components/soc/page-frame';
 import { useApi } from '@/components/soc/use-api';
@@ -190,7 +189,7 @@ export function NotificationsPage() {
                 </label>
                 <div className="text-sm text-slate-400">
                   Dashboard link in messages
-                  <div className="mt-1 text-xs text-slate-500">Message titles open this dashboard&apos;s Alerts page. The link is set once for the whole platform on the <Link href="/settings" className="text-brand-300 hover:text-brand-200">Settings</Link> page.</div>
+                  <div className="mt-1 text-xs text-slate-500">Message titles open this dashboard&apos;s Alerts page, using the dashboard address saved for the platform.</div>
                 </div>
               </div>
 

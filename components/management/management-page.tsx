@@ -672,7 +672,6 @@ export function ManagementPage() {
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link href="/logs?from=now-24h&to=now" className="rounded-md border border-white/10 bg-white/[0.04] px-3 py-1.5 text-sm text-slate-200 hover:bg-white/[0.08]">Open All Logs (24h)</Link>
                 <Link href="/agents" className="rounded-md border border-white/10 bg-white/[0.04] px-3 py-1.5 text-sm text-slate-200 hover:bg-white/[0.08]">Open Agents</Link>
-                <Link href="/settings" className="rounded-md border border-white/10 bg-white/[0.04] px-3 py-1.5 text-sm text-slate-200 hover:bg-white/[0.08]">Platform settings</Link>
               </div>
             </section>
 

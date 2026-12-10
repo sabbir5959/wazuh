@@ -26,7 +26,6 @@ export const MODULES = [
   { key: 'analysis', label: 'Rules & Noise Analysis', group: 'Analysis', editable: false },
   { key: 'reports', label: 'Reports, Archive & Escalations', group: 'Reporting', editable: true },
   { key: 'management', label: 'Wazuh Management & Health', group: 'Administration', editable: true },
-  { key: 'settings', label: 'Platform Settings', group: 'Administration', editable: true },
   { key: 'users', label: 'Users & Roles', group: 'Administration', editable: true }
 ] as const;
 
@@ -78,7 +77,6 @@ const PAGES: Array<{ prefix: string; module: ModuleKey; exact?: boolean }> = [
   { prefix: '/analysis', module: 'analysis' },
   { prefix: '/reports', module: 'reports' },
   { prefix: '/management', module: 'management' },
-  { prefix: '/settings', module: 'settings' },
   { prefix: '/users', module: 'users' }
 ];
 
@@ -105,7 +103,6 @@ const APIS: Array<{ prefix: string; module: ModuleKey; readers?: ModuleKey[] }> 
   { prefix: '/api/analysis', module: 'analysis' },
   { prefix: '/api/reports', module: 'reports' },
   { prefix: '/api/management', module: 'management' },
-  { prefix: '/api/settings', module: 'settings' },
   { prefix: '/api/users', module: 'users' },
   { prefix: '/api/roles', module: 'users' }
 ];

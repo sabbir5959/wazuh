@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Archive, AlertTriangle, CalendarClock, CheckCircle2, Info, Loader2, Printer, Save, Send, Siren, XCircle } from 'lucide-react';
+import { Archive, AlertTriangle, CheckCircle2, ChevronDown, FolderArchive, Info, ListChecks, Loader2, Printer, Settings2, Siren, XCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { PageFrame } from '@/components/soc/page-frame';
@@ -13,11 +13,9 @@ import { LevelBadge } from '@/components/analysis/analysis-ui';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
 import { useMe } from '@/components/auth/session-context';
 import { STATUS_LABELS, type IncidentStatus } from '@/lib/wazuh/incident-types';
-import type { ReportRun, ReportSchedule } from '@/lib/wazuh/platform-settings';
 import type { Report, ReportSection } from '@/lib/wazuh/report';
 
 type Payload = { status: 'connected' | 'demo' | 'error'; message?: string; updatedAt: string; org: { orgName: string; timezone: string }; report: Report | null };
-type SchedulePayload = { status: string; message?: string; schedule: ReportSchedule; timezone: string; nextSend: string | null; runs: ReportRun[]; discordConfigured: boolean };
 
 const SECTIONS: Array<{ key: ReportSection; label: string }> = [
   { key: 'summary', label: 'Executive summary' },
@@ -33,7 +31,6 @@ const SECTIONS: Array<{ key: ReportSection; label: string }> = [
 ];
 const SECTIONS_KEY = 'soc.reports.sections';
 const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const PRESETS = [
   { label: 'Last 24 hours', from: 'now-24h' },
   { label: 'Last 7 days', from: 'now-7d' },
@@ -385,111 +382,51 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
   );
 }
 
-function ScheduleCard({ period }: { period: { start: string; end: string } | null }) {
-  const [tick, setTick] = useState(0);
-  const { data, error } = useApi<SchedulePayload>('/api/reports/schedule', tick);
-  const [form, setForm] = useState<ReportSchedule>({ enabled: false, frequency: 'daily', hour: 9, weekday: 0 });
-  const [busy, setBusy] = useState<'save' | 'send' | null>(null);
-  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
-  const when = useTimezoneFormat(data?.timezone ?? 'Asia/Dhaka');
+const toolButton = 'inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.04] px-3 py-1.5 text-sm text-slate-200 hover:bg-white/[0.08] disabled:opacity-50';
 
-  useEffect(() => { if (data?.schedule) setForm(data.schedule); }, [data?.schedule]);
+/** "What goes in the report" — a single control instead of a row of ten checkboxes. */
+function SectionPicker({ show, onToggle, onSet }: { show: Set<ReportSection>; onToggle: (key: ReportSection) => void; onSet: (on: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
 
-  const call = async (kind: 'save' | 'send') => {
-    setBusy(kind);
-    setMessage(null);
-    try {
-      const response = await fetch(kind === 'save' ? '/api/reports/schedule' : '/api/reports/send', {
-        method: kind === 'save' ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(kind === 'save' ? form : period)
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(payload?.message || `Request failed (${response.status})`);
-      setMessage({ tone: 'ok', text: kind === 'save' ? (form.enabled ? 'Schedule saved.' : 'Schedule turned off.') : 'Summary of the period shown above sent to Discord.' });
-      setTick((value) => value + 1);
-    } catch (reason) {
-      setMessage({ tone: 'error', text: reason instanceof Error ? reason.message : 'Request failed' });
-    } finally {
-      setBusy(null);
-    }
-  };
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
 
-  const select = 'mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-brand-500/40';
-
+  const all = show.size === SECTIONS.length;
   return (
-    <section className="rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel print:hidden">
-      <div className="flex items-start gap-3">
-        <CalendarClock className="mt-0.5 h-5 w-5 shrink-0 text-brand-300" />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-base font-semibold text-white">Scheduled summary to Discord</h2>
-          <p className="mt-0.5 text-sm text-slate-500">Posts the headline numbers and findings of the last day or week to the Discord channel set up on the Notifications page.</p>
-        </div>
-      </div>
-
-      {error ? <div className="mt-4 text-sm text-red-300">{error}</div> : null}
-      {data && !data.discordConfigured ? (
-        <div className="mt-4 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/[0.07] px-3 py-2 text-sm text-amber-100">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-          <span>No Discord webhook yet. Add one on the <Link href="/notifications" className="underline">Notifications</Link> page first.</span>
-        </div>
-      ) : null}
-
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <label className="flex items-center gap-2 text-sm text-slate-300 sm:col-span-2 xl:col-span-4">
-          <input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} className="h-4 w-4 accent-[#f16825]" />
-          Send a summary automatically
-        </label>
-        <label className="block text-sm text-slate-400">
-          How often
-          <select value={form.frequency} onChange={(event) => setForm({ ...form, frequency: event.target.value as ReportSchedule['frequency'] })} className={select}>
-            <option value="daily">Every day (last 24 hours)</option>
-            <option value="weekly">Every week (last 7 days)</option>
-          </select>
-        </label>
-        {form.frequency === 'weekly' ? (
-          <label className="block text-sm text-slate-400">
-            Day
-            <select value={form.weekday} onChange={(event) => setForm({ ...form, weekday: Number(event.target.value) })} className={select}>
-              {WEEKDAYS.map((day, index) => <option key={day} value={index}>{day}</option>)}
-            </select>
-          </label>
-        ) : null}
-        <label className="block text-sm text-slate-400">
-          Time ({data?.timezone ?? '…'})
-          <select value={form.hour} onChange={(event) => setForm({ ...form, hour: Number(event.target.value) })} className={select}>
-            {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{`${String(hour).padStart(2, '0')}:00`}</option>)}
-          </select>
-        </label>
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void call('save')} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60">
-          {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Save schedule
-        </button>
-        <button type="button" onClick={() => void call('send')} disabled={busy !== null || !period || !data?.discordConfigured} className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-200 hover:bg-white/[0.08] disabled:opacity-50">
-          {busy === 'send' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}Send this period now
-        </button>
-        {data?.nextSend ? <span className="text-sm text-slate-500">Next: {when(data.nextSend)}</span> : null}
-        {message ? <span className={`text-sm ${message.tone === 'ok' ? 'text-emerald-300' : 'text-red-300'}`}>{message.text}</span> : null}
-      </div>
-
-      {data?.runs.length ? (
-        <div className="mt-5 border-t border-white/10 pt-4">
-          <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Recent sends</div>
-          <ul className="mt-2 space-y-1.5 text-sm">
-            {data.runs.slice(0, 6).map((run) => (
-              <li key={`${run.at}-${run.period}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                {run.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-label="Sent" /> : <XCircle className="h-4 w-4 text-red-400" aria-label="Failed" />}
-                <span className="text-slate-300">{when(run.at)}</span>
-                <span className="text-slate-500">{run.kind === 'scheduled' ? 'Scheduled' : 'Manual'} · {run.period}</span>
-                {run.error ? <span className="text-red-300">{run.error}</span> : null}
-              </li>
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className={toolButton}>
+        <ListChecks className="h-4 w-4 text-brand-300" />
+        What goes in<span className="text-slate-500">· {all ? 'all sections' : `${show.size} of ${SECTIONS.length} sections`}</span>
+        <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open ? (
+        <div className="absolute left-0 z-40 mt-1 w-72 rounded-md border border-white/10 bg-surface p-2 shadow-panel">
+          <div className="flex items-center justify-between px-2 pb-2 text-xs text-slate-500">
+            <span>Sections of the report</span>
+            <button type="button" onClick={() => onSet(!all)} className="text-brand-200 hover:underline">{all ? 'Clear all' : 'Select all'}</button>
+          </div>
+          <div className="max-h-72 overflow-y-auto">
+            {SECTIONS.map((item) => (
+              <label key={item.key} className="flex cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 text-sm text-slate-200 hover:bg-white/[0.06]">
+                <input type="checkbox" checked={show.has(item.key)} onChange={() => onToggle(item.key)} className="h-4 w-4 accent-[#f16825]" />
+                {item.label}
+              </label>
             ))}
-          </ul>
+          </div>
         </div>
       ) : null}
-    </section>
+    </div>
   );
 }
 
@@ -521,15 +458,17 @@ export function ReportsPage() {
     }
   }, []);
 
-  const toggle = (key: ReportSection) => {
-    setShow((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      try { window.localStorage.setItem(SECTIONS_KEY, JSON.stringify([...next])); } catch { /* not remembered */ }
-      return next;
-    });
+  const remember = (next: Set<ReportSection>) => {
+    try { window.localStorage.setItem(SECTIONS_KEY, JSON.stringify([...next])); } catch { /* not remembered */ }
+    return next;
   };
+  const toggle = (key: ReportSection) => setShow((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return remember(next);
+  });
+  const setAll = (on: boolean) => setShow(() => remember(new Set(on ? SECTIONS.map((item) => item.key) : [])));
 
   const report = data?.report ?? null;
   const org = data?.org ?? { orgName: 'PayNext', timezone: 'Asia/Dhaka' };
@@ -559,7 +498,7 @@ export function ReportsPage() {
       eyebrow="Reporting"
       title="Reports"
       hideHeaderInPrint
-      description="A SOC report for any period: alert trend, top rules and agents, incidents, vulnerabilities and noise. Save it to the archive to download (HTML / CSV) and forward, escalate critical activity to a senior, or have a summary posted to Discord on a schedule."
+      description="Build a SOC report for any period: alert trend, top rules and agents, incidents, vulnerabilities and noise. Pick the period, choose what goes in, then print it or save it to the archive."
       actions={
         <div className="flex flex-col items-start gap-2 print:hidden xl:items-end">
           <TimeControls time={time} refreshing={loading} />
@@ -567,35 +506,32 @@ export function ReportsPage() {
             {PRESETS.map((preset) => (
               <button key={preset.from} type="button" onClick={() => time.setRange({ from: preset.from, to: 'now' })} className={`rounded-md border px-2.5 py-1 text-xs ${time.range.from === preset.from && time.range.to === 'now' ? 'border-brand-500/40 bg-brand-500/15 text-brand-200' : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]'}`}>{preset.label}</button>
             ))}
-            <button type="button" onClick={printReport} disabled={!report} className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1 text-xs font-medium text-white hover:bg-brand-600 disabled:opacity-50">
-              <Printer className="h-3.5 w-3.5" />Print / Save as PDF
-            </button>
-            <button type="button" onClick={() => void saveToArchive()} disabled={!report || saving} title="Save this period as a report you can download and forward" className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-slate-200 hover:bg-white/[0.08] disabled:opacity-50">
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}Save &amp; export
-            </button>
-            <Link href={time.timeQuery ? `/reports/escalations?${new URLSearchParams({ from: time.range.from, to: time.range.to })}` : '/reports/escalations'} className="inline-flex items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs text-red-200 hover:bg-red-500/20">
-              <Siren className="h-3.5 w-3.5" />Escalate critical
-            </Link>
           </div>
-          {saveError ? <div className="text-xs text-red-300">{saveError}</div> : null}
         </div>
       }
     >
-      <div className="flex flex-wrap items-center gap-2 print:hidden" role="group" aria-label="Report sections">
-        <span className="mr-1 text-sm text-slate-500">Include:</span>
-        {SECTIONS.map((item) => (
-          <label key={item.key} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs ${show.has(item.key) ? 'border-brand-500/40 bg-brand-500/10 text-slate-100' : 'border-white/10 text-slate-500'}`}>
-            <input type="checkbox" checked={show.has(item.key)} onChange={() => toggle(item.key)} className="h-3.5 w-3.5 accent-[#f16825]" />
-            {item.label}
-          </label>
-        ))}
+      <div className="flex flex-col gap-3 rounded-lg border border-white/10 bg-surface/90 p-3 shadow-panel print:hidden lg:flex-row lg:items-center lg:justify-between">
+        <SectionPicker show={show} onToggle={toggle} onSet={setAll} />
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => void saveToArchive()} disabled={!report || saving} title="Freezes this period as a report you can download, email or post" className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50">
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}Save to archive
+          </button>
+          <button type="button" onClick={printReport} disabled={!report} className={toolButton}>
+            <Printer className="h-4 w-4" />Print / PDF
+          </button>
+          <Link href={time.timeQuery ? `/reports/escalations?${new URLSearchParams({ from: time.range.from, to: time.range.to })}` : '/reports/escalations'} className="inline-flex items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-sm text-red-200 hover:bg-red-500/20">
+            <Siren className="h-4 w-4" />Escalate
+          </Link>
+          <span className="mx-0.5 hidden w-px self-stretch bg-white/10 sm:block" />
+          <Link href="/reports/archive" className={toolButton}><FolderArchive className="h-4 w-4" />Archive</Link>
+          <Link href="/reports/settings" title="Daily report, email recipients and the Discord summary" className={toolButton}><Settings2 className="h-4 w-4" />Settings</Link>
+        </div>
       </div>
+      {saveError ? <div className="text-sm text-red-300 print:hidden">{saveError}</div> : null}
 
       {error || (data && data.status !== 'connected') ? <EmptyState title="Report unavailable" description={error ?? data?.message ?? 'The Wazuh Indexer could not be reached.'} /> : null}
       {initialLoading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Building the report…</div> : null}
       {report ? <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`}><ReportBody report={report} show={show} org={org} /></div> : null}
-
-      <ScheduleCard period={period} />
     </PageFrame>
   );
 }

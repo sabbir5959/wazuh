@@ -50,13 +50,13 @@ const storePath = () => path.join(dataDir(), 'auth.json');
 // --- Default roles ------------------------------------------------------------------------------
 
 function role(id: string, name: string, description: string, grants: Partial<Permissions>, base: 'none' | 'view' = 'view'): Role {
-  return { id, name, description, builtin: true, permissions: { ...fullPermissions(base), settings: 'none', users: 'none', ...grants }, updatedAt: new Date(0).toISOString() };
+  return { id, name, description, builtin: true, permissions: { ...fullPermissions(base), users: 'none', ...grants }, updatedAt: new Date(0).toISOString() };
 }
 
 export function defaultRoles(): Role[] {
   return [
-    { id: ADMIN_ROLE_ID, name: 'Administrator', description: 'Full access, including users, roles and platform settings.', builtin: true, permissions: fullPermissions('edit'), updatedAt: new Date(0).toISOString() },
-    role('soc-manager', 'SOC Manager', 'Runs the SOC: everything except managing users.', { incidents: 'edit', response: 'edit', notifications: 'edit', reports: 'edit', settings: 'edit' }),
+    { id: ADMIN_ROLE_ID, name: 'Administrator', description: 'Full access, including users and roles.', builtin: true, permissions: fullPermissions('edit'), updatedAt: new Date(0).toISOString() },
+    role('soc-manager', 'SOC Manager', 'Runs the SOC: everything except managing users.', { incidents: 'edit', response: 'edit', notifications: 'edit', reports: 'edit' }),
     role('soc-analyst-l3', 'SOC Analyst L3 / Incident Responder', 'Leads incidents and response actions; sends reports and escalations.', { incidents: 'edit', response: 'edit', reports: 'edit', notifications: 'view' }),
     role('soc-analyst-l2', 'SOC Analyst L2', 'Investigates and works incidents; creates reports and escalations.', { incidents: 'edit', reports: 'edit', response: 'view', notifications: 'view' }),
     role('soc-analyst-l1', 'SOC Analyst L1', 'Triage: watches alerts, opens and updates incidents, escalates to seniors.', { incidents: 'edit', reports: 'edit', response: 'none', notifications: 'none' }),

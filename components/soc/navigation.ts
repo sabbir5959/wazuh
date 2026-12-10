@@ -12,11 +12,11 @@ import {
   Gauge,
   Layers3,
   LifeBuoy,
+  SlidersHorizontal,
   Network,
   Radar,
   Users,
   Shield,
-  Settings,
   Siren,
   FolderArchive,
   Swords,
@@ -94,10 +94,10 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
   {
     label: 'Reporting',
     items: [
-      { label: 'Reports', href: '/reports', description: 'SOC reports & PDF', icon: Archive, exact: true },
-      { label: 'Report Archive', href: '/reports/archive', description: 'Daily reports & downloads', icon: FolderArchive },
+      { label: 'Reports', href: '/reports', description: 'Build a SOC report', icon: Archive, exact: true },
       { label: 'Escalate to Senior', href: '/reports/escalations', description: 'Critical activity report', icon: Siren },
-      { label: 'Settings', href: '/settings', description: 'Platform & health', icon: Settings }
+      { label: 'Report Archive', href: '/reports/archive', description: 'Saved reports & downloads', icon: FolderArchive },
+      { label: 'Report Settings', href: '/reports/settings', description: 'Daily report, email & Discord', icon: SlidersHorizontal }
     ]
   },
   {
