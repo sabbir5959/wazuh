@@ -84,7 +84,7 @@ export function EscalationPage() {
     <PageFrame
       eyebrow="Reporting"
       title="Escalate to Senior"
-      description="Build a report of critical activity for a senior analyst or manager: pick the period, keep the findings that matter, write what happened and what should be done. It is saved to the archive, ready to download, email or post to Discord."
+      help="Pick the period, keep the findings that matter and write what happened. It is saved to the archive, ready to download, email or post to Discord."
       actions={
         <div className="flex shrink-0 flex-col items-start gap-2 xl:items-end">
           <TimeControls time={time} refreshing={loading} />
@@ -108,7 +108,7 @@ export function EscalationPage() {
           </div>
 
           <div className="xl:sticky xl:top-4 xl:self-start">
-            <Panel title="Escalation note" subtitle="Drafted from the data; edit it in your own words.">
+            <Panel title="Escalation note" help="Drafted from the data; edit it in your own words.">
               <div className="space-y-4">
                 <label className="block text-sm text-slate-400">
                   Title

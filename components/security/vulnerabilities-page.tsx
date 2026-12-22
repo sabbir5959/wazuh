@@ -10,6 +10,7 @@ import { EventTable } from '@/components/soc/event-table';
 import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import type { AlertRow } from '@/lib/wazuh/types';
 import { CHART_COLORS, OTHER_SERIES_COLOR, STATUS_COLORS } from '@/lib/chart-theme';
+import { HelpTip } from '@/components/soc/help-tip';
 
 type SeverityKey = 'critical' | 'high' | 'medium' | 'low';
 
@@ -65,11 +66,14 @@ function CvssPill({ score }: { score: number | null }) {
   return <span className={`inline-block min-w-[3rem] rounded-md border px-2 py-0.5 text-center text-xs font-semibold tabular-nums ${cvssTone(score)}`}>{score == null ? 'N/A' : score.toFixed(1)}</span>;
 }
 
-function Panel({ title, subtitle, children, className = '' }: { title: string; subtitle?: string; children: React.ReactNode; className?: string }) {
+function Panel({ title, subtitle, help, children, className = '' }: { title: string; subtitle?: string; help?: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={`rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel ${className}`}>
       <div className="mb-4">
-        <h2 className="text-base font-semibold text-white">{title}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold text-white">{title}</h2>
+          {help ? <HelpTip text={help} /> : null}
+        </div>
         {subtitle ? <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p> : null}
       </div>
       {children}
@@ -169,7 +173,7 @@ export function VulnerabilitiesPage() {
   );
 
   return (
-    <PageFrame eyebrow="Security Detection" title="Vulnerability Detection" description="Open CVEs found on your agents by the Wazuh vulnerability detector — what to patch first, and where." actions={actions}>
+    <PageFrame eyebrow="Security Detection" title="Vulnerability Detection" actions={actions}>
       <div className="flex items-start gap-3 rounded-lg border border-sky-500/20 bg-sky-500/[0.06] px-4 py-3 text-sm text-slate-300">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
         <span>This page shows the <strong className="text-white">current inventory</strong> of unpatched vulnerabilities, so it is not limited by a time range. A record disappears once the package is updated and the agent is rescanned.</span>
@@ -202,7 +206,7 @@ export function VulnerabilitiesPage() {
           </section>
 
           <section className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
-            <Panel title="Severity breakdown" subtitle="Share of all open vulnerabilities. Click a severity to filter the page.">
+            <Panel title="Severity breakdown" help="Share of all open vulnerabilities. Click a severity to filter the page.">
               <div className="flex h-5 w-full gap-[2px] overflow-hidden rounded">
                 {summary.severityDistribution.filter((item) => item.value > 0).map((item) => (
                   <div key={item.label} title={`${SEVERITY_LABEL[item.label]}: ${fmt(item.value)} (${pct(item.value, summary.total).toFixed(1)}%)`} style={{ width: `${pct(item.value, summary.total)}%`, background: severityColor(item.label) }} className="min-w-[3px]" />
@@ -219,7 +223,7 @@ export function VulnerabilitiesPage() {
               </div>
             </Panel>
 
-            <Panel title="By operating system" subtitle="Open vulnerabilities per OS family">
+            <Panel title="By operating system" help="Open vulnerabilities per OS family">
               <div className="space-y-3">
                 {summary.topOperatingSystems.map((item) => (
                   <button key={item.os} type="button" onClick={() => applyNow({ os: item.os })} className="block w-full text-left group">
@@ -235,7 +239,7 @@ export function VulnerabilitiesPage() {
           </section>
 
           <section className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
-            <Panel title="Most exposed agents" subtitle="Ranked by critical count. Click an agent to drill in.">
+            <Panel title="Most exposed agents" help="Ranked by critical count. Click an agent to drill in.">
               <div className="mb-3 flex flex-wrap gap-4 text-xs text-slate-400">
                 {SEVERITIES.map((key) => <span key={key} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: severityColor(key) }} />{SEVERITY_LABEL[key]}</span>)}
               </div>
@@ -261,7 +265,7 @@ export function VulnerabilitiesPage() {
               </div>
             </Panel>
 
-            <Panel title="Most vulnerable packages" subtitle="Updating these removes the most findings">
+            <Panel title="Most vulnerable packages" help="Updating these removes the most findings">
               <div className="space-y-3">
                 {(() => {
                   const max = Math.max(1, ...summary.topPackages.map((item) => item.count));
@@ -280,7 +284,7 @@ export function VulnerabilitiesPage() {
             </Panel>
           </section>
 
-          <Panel title="Most widespread CVEs" subtitle="CVEs present on the most agents. Click a row to see every affected host.">
+          <Panel title="Most widespread CVEs" help="CVEs present on the most agents. Click a row to see every affected host.">
             <div className="overflow-auto">
               <table className="min-w-full text-sm">
                 <thead className="text-left text-xs uppercase tracking-wide text-slate-500">

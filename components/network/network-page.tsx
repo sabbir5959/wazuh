@@ -17,6 +17,7 @@ import type { CountRow, ConversationRow, GeoGroupRow, NetworkDestinationRow, Net
 import type { AlertRow, ApiMode, SeverityLabel } from '@/lib/wazuh/types';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
 import { compactNumber } from '@/components/charts/viz';
+import { HelpTip } from '@/components/soc/help-tip';
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 const ALLOWED_COLOR = CHART_COLORS.navy;
@@ -65,10 +66,13 @@ function Skeleton({ className = 'h-24' }: { className?: string }) {
   return <div className={`animate-pulse rounded-md bg-white/[0.04] ${className}`} />;
 }
 
-function PanelTitle({ title, subtitle }: { title: string; subtitle?: string }) {
+function PanelTitle({ title, subtitle, help }: { title: string; subtitle?: string; help?: string }) {
   return (
     <div className="mb-4">
-      <h2 className="text-base font-semibold text-white">{title}</h2>
+      <div className="flex items-center gap-2">
+        <h2 className="text-base font-semibold text-white">{title}</h2>
+        {help ? <HelpTip text={help} /> : null}
+      </div>
       {subtitle ? <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p> : null}
     </div>
   );
@@ -233,12 +237,12 @@ function GeographyPanel({ geography, loading, onSelectIp }: { geography: SourceG
     <section className={PANEL}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-semibold text-white"><Globe2 className="h-4 w-4 text-brand-300" /> Source geography</h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {geography
-              ? `${geography.truncated ? `Top ${geography.analyzedIps.toLocaleString()}` : geography.analyzedIps.toLocaleString()} source IPs by event count · ${geography.publicIps.toLocaleString()} public · ${geography.privateIps.toLocaleString()} internal`
-              : 'Where source IPs come from, and which ones hide behind VPN, Tor or cloud hosting'}
-          </p>
+          <h2 className="flex items-center gap-2 text-base font-semibold text-white"><Globe2 className="h-4 w-4 text-brand-300" /> Source geography<HelpTip text="Where source IPs come from, and which ones hide behind VPN, Tor or cloud hosting." /></h2>
+          {geography ? (
+            <p className="mt-0.5 text-sm text-slate-500">
+              {`${geography.truncated ? `Top ${geography.analyzedIps.toLocaleString()}` : geography.analyzedIps.toLocaleString()} source IPs by event count · ${geography.publicIps.toLocaleString()} public · ${geography.privateIps.toLocaleString()} internal`}
+            </p>
+          ) : null}
         </div>
         {geography ? (
           <div className="flex flex-wrap gap-2">
@@ -283,7 +287,10 @@ function GeographyPanel({ geography, loading, onSelectIp }: { geography: SourceG
         </div>
       )}
       {geography && tab === 'anonymizers' ? (
-        <p className="mt-3 text-sm text-slate-500">Matched against public Tor exit, VPN-provider and datacenter IP lists (IPv4 only). Hosting means a cloud/VPS range — often proxies or attack infrastructure, but not proof of a VPN.</p>
+        <p className="mt-3 inline-flex items-center gap-1.5 text-sm text-slate-500">
+          Matched against public Tor, VPN and datacenter lists
+          <HelpTip text="Public Tor exit, VPN-provider and datacenter IP lists, IPv4 only. Hosting means a cloud or VPS range — often proxies or attack infrastructure, but not proof of a VPN." />
+        </p>
       ) : null}
     </section>
   );
@@ -448,7 +455,6 @@ export function NetworkPage() {
     <PageFrame
       eyebrow="Investigation"
       title="Network Analysis"
-      description="Firewall and network telemetry from Palo Alto, Cisco FTD and Wazuh agents: who is talking to whom, on which ports, and what got blocked."
       actions={
         <div className="flex flex-col items-start gap-2 xl:items-end">
           <TimeControls time={time} refreshing={network.loading} />
@@ -485,11 +491,11 @@ export function NetworkPage() {
 
       <section className="grid gap-5 xl:grid-cols-[1.7fr_1fr]">
         <div className={PANEL}>
-          <PanelTitle title="Traffic over time" subtitle="Blocked vs allowed connections" />
+          <PanelTitle title="Traffic over time" help="Blocked vs allowed connections" />
           <div className="h-[260px]">{loading ? <Skeleton className="h-full" /> : <TrafficChart points={summary?.timeline ?? []} spanMs={time.spanMs} />}</div>
         </div>
         <div className={PANEL}>
-          <PanelTitle title="Firewall verdicts" subtitle="Click to filter" />
+          <PanelTitle title="Firewall verdicts" help="Click to filter" />
           {loading ? <Skeleton className="h-48" /> : (
             <>
               <BarList rows={summary?.actions ?? []} onSelect={(value) => setFilter('action', value)} color={(key) => (DENY_PATTERN.test(key) ? 'bg-red-400/70' : 'bg-brand-400/60')} />
@@ -502,11 +508,11 @@ export function NetworkPage() {
 
       <section className="grid gap-5 xl:grid-cols-2">
         <div className={PANEL}>
-          <PanelTitle title="Top sources" subtitle="Click an IP to focus the whole page on it" />
+          <PanelTitle title="Top sources" help="Click an IP to focus the whole page on it" />
           {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topSources ?? []} kind="source" onSelect={(ip) => setFilter('sourceIp', ip)} linkParams={time.linkParams} geo={geo} />}
         </div>
         <div className={PANEL}>
-          <PanelTitle title="Top destinations" subtitle="Most targeted hosts" />
+          <PanelTitle title="Top destinations" help="Most targeted hosts" />
           {loading ? <Skeleton className="h-72" /> : <IpTable rows={summary?.topDestinations ?? []} kind="destination" onSelect={(ip) => setFilter('destinationIp', ip)} linkParams={time.linkParams} geo={geo} />}
         </div>
       </section>
@@ -515,22 +521,22 @@ export function NetworkPage() {
 
       <section className="grid gap-5 lg:grid-cols-3">
         <div className={PANEL}>
-          <PanelTitle title="Possible port scanners" subtitle="Sources that touched 10+ distinct ports" />
+          <PanelTitle title="Possible port scanners" help="Sources that touched 10+ distinct ports" />
           {loading ? <Skeleton className="h-64" /> : <ScannerList rows={summary?.scanners ?? []} onSelect={(ip) => setFilter('sourceIp', ip)} geo={geo} />}
         </div>
         <div className={PANEL}>
-          <PanelTitle title="Top destination ports" subtitle="Which services are being reached" />
+          <PanelTitle title="Top destination ports" help="Which services are being reached" />
           {loading ? <Skeleton className="h-64" /> : <PortList rows={summary?.topPorts ?? []} onSelect={(port) => setFilter('port', port)} />}
         </div>
         <div className={PANEL}>
-          <PanelTitle title="Source countries" subtitle="From firewall geo-IP (Palo Alto)" />
+          <PanelTitle title="Source countries" help="From firewall geo-IP (Palo Alto)" />
           {loading ? <Skeleton className="h-64" /> : (summary?.countries ?? []).length === 0 ? <Empty message="No country data in this range." /> : <BarList rows={summary?.countries ?? []} />}
         </div>
       </section>
 
       <section className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
         <div className={PANEL}>
-          <PanelTitle title="Top conversations" subtitle="Source → destination:port pairs with the most events" />
+          <PanelTitle title="Top conversations" help="Source → destination:port pairs with the most events" />
           {loading ? <Skeleton className="h-64" /> : (
             <ConversationList
               rows={summary?.conversations ?? []}
@@ -539,7 +545,7 @@ export function NetworkPage() {
           )}
         </div>
         <div className={PANEL}>
-          <PanelTitle title="Firewall rules hit" subtitle="Policies matching this traffic" />
+          <PanelTitle title="Firewall rules hit" help="Policies matching this traffic" />
           {loading ? <Skeleton className="h-64" /> : (summary?.firewallRules ?? []).length === 0 ? <Empty message="No firewall rule names in this range." /> : <BarList rows={summary?.firewallRules ?? []} />}
         </div>
       </section>

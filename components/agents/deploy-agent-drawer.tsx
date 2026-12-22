@@ -5,6 +5,7 @@ import { Apple, Check, Copy, Monitor, Server, WifiOff, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useApi } from '@/components/soc/use-api';
 import type { AgentDeployConfig } from '@/lib/wazuh/manager-client';
+import { HelpTip } from '@/components/soc/help-tip';
 
 // Used only when the manager version cannot be read (demo mode); the agent must not be newer than the manager.
 const FALLBACK_VERSION = '4.9.2';
@@ -164,8 +165,7 @@ export function DeployAgentDrawer({ onClose }: { onClose: () => void }) {
         <div className="flex items-start justify-between gap-4 border-b border-white/10 p-5">
           <div>
             <div className="text-sm text-brand-300">Agents</div>
-            <h3 className="mt-1 text-base font-semibold text-white">Deploy new agent</h3>
-            <p className="mt-1 text-sm text-slate-400">Generate the install command for an endpoint. The agent enrolls itself with the manager once it starts.</p>
+            <h3 className="mt-1 flex items-center gap-2 text-base font-semibold text-white">Deploy new agent<HelpTip text="Generate the install command for an endpoint. The agent enrolls itself with the manager once it starts." /></h3>
           </div>
           <button type="button" onClick={onClose} className="rounded-md border border-white/10 bg-white/[0.03] p-2 text-slate-200 hover:bg-white/[0.06]" aria-label="Close deploy agent">
             <X className="h-5 w-5" />

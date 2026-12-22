@@ -15,10 +15,13 @@ import type { Entity } from '@/lib/wazuh/investigation-entities';
 import { timeAgo } from '@/lib/wazuh/priority';
 import { severityLabelFromLevel, severityLabelTitle } from '@/lib/wazuh/severity';
 import type { SeverityLabel } from '@/lib/wazuh/types';
+import { useCrumb } from '@/components/soc/breadcrumbs';
+import { SaveButton } from '@/components/soc/save-button';
 import { EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, ProgressBar, SECONDARY_BUTTON, SeverityBadge, SeveritySelect, StatusBadge, entityLabel, sendIncident } from './incident-ui';
 import { AssigneeSelect, useAssignees } from './assignee-select';
 import { TaskChecklist } from './task-checklist';
 import { confirmDialog } from '@/components/soc/confirm-dialog';
+import { HelpTip } from '@/components/soc/help-tip';
 
 type IncidentPayload = { status: 'connected'; incident: Incident };
 type EvidencePayload = (Investigation & { status: 'connected' }) | { status: 'error'; message: string };
@@ -77,7 +80,7 @@ function Details({ incident, busy, onSave }: { incident: Incident; busy: boolean
       </label>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => setEditing(false)} className={SECONDARY_BUTTON}>Cancel</button>
-        <button type="button" disabled={busy || !title.trim()} onClick={async () => { if (await onSave({ title, summary })) setEditing(false); }} className={PRIMARY_BUTTON}>Save</button>
+        <SaveButton dirty={title !== incident.title || summary !== (incident.summary ?? '')} busy={busy} disabled={!title.trim()} onClick={() => void onSave({ title, summary }).then((ok) => { if (ok) setEditing(false); })} className="px-3 py-1.5" />
       </div>
     </section>
   );
@@ -308,7 +311,10 @@ function Controls({ incident, busy, onSave }: { incident: Incident; busy: boolea
       </label>
 
       <div>
-        <label htmlFor="incident-owner" className="block text-sm text-slate-400">Owner</label>
+        <label htmlFor="incident-owner" className="flex items-center gap-1.5 text-sm text-slate-400">
+          Owner
+          <HelpTip text="The new owner is notified in the dashboard, and sees this incident in their My Work queue." />
+        </label>
         <div className="mt-1">
           {/* Saved on pick, not on blur: an assignment sends the new owner a notification, so it
               should not depend on the analyst remembering to click away from the field. */}
@@ -323,7 +329,6 @@ function Controls({ incident, busy, onSave }: { incident: Incident; busy: boolea
             onChange={(next) => { if (next !== (incident.assignee ?? '')) void onSave({ assignee: next }); }}
           />
         </div>
-        <p className="mt-1.5 text-xs text-slate-500">The new owner is notified in the dashboard, and sees this incident in their My Work queue.</p>
       </div>
 
       <div>
@@ -411,6 +416,7 @@ export function IncidentDetailPage({ id }: { id: string }) {
 
   // A just-saved copy wins until the next fetch brings something at least as new.
   const incident = saved && (!data?.incident || Date.parse(saved.updatedAt) > Date.parse(data.incident.updatedAt)) ? saved : data?.incident ?? null;
+  useCrumb(incident?.title);
 
   const save = async (patch: Patch) => {
     setBusy(true);

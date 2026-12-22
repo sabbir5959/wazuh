@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, Save, Send, XCircle } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, Send, XCircle } from 'lucide-react';
 import { useApi } from '@/components/soc/use-api';
 import type { ReportRun, ReportSchedule } from '@/lib/wazuh/platform-settings';
-import { SettingsCard, cardSelect, saveButton, secondaryButton } from './settings-ui';
+import { SettingsCard, cardSelect, secondaryButton } from './settings-ui';
+import { SaveButton, useDirty } from '@/components/soc/save-button';
 import { useTimezoneFormat } from './reports-page';
+import { HelpTip } from '@/components/soc/help-tip';
 
 // "Scheduled summary to Discord" — lives on Report Settings. The Reports page only builds reports.
 
@@ -30,6 +32,8 @@ export function DiscordScheduleCard() {
 
   useEffect(() => { if (data?.schedule) setForm(data.schedule); }, [data?.schedule]);
 
+  const dirty = useDirty(form, data?.schedule);
+
   const call = async (kind: 'save' | 'send') => {
     setBusy(kind);
     setMessage(null);
@@ -42,7 +46,7 @@ export function DiscordScheduleCard() {
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(payload?.message || `Request failed (${response.status})`);
-      setMessage({ tone: 'ok', text: kind === 'save' ? (form.enabled ? 'Schedule saved.' : 'Schedule turned off.') : 'Summary posted to Discord.' });
+      setMessage(kind === 'save' ? null : { tone: 'ok', text: 'Summary posted to Discord.' });
       setTick((value) => value + 1);
     } catch (reason) {
       setMessage({ tone: 'error', text: reason instanceof Error ? reason.message : 'Request failed' });
@@ -55,7 +59,7 @@ export function DiscordScheduleCard() {
     <SettingsCard
       icon={CalendarClock}
       title="Scheduled summary to Discord"
-      description="Posts the headline numbers and findings of the last day or week to the Discord channel set up on the Notifications page. This is a short chat summary — not the PDF report."
+      help="Posts the headline numbers to your Discord channel — a short chat summary, not the PDF report."
       state={form.enabled ? { tone: 'on', label: 'On' } : { tone: 'off', label: 'Off' }}
     >
       {error ? <div className="text-sm text-red-300">{error}</div> : null}
@@ -68,7 +72,7 @@ export function DiscordScheduleCard() {
 
       <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2.5 text-sm text-slate-300 hover:bg-white/[0.04]">
         <input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} className="mt-0.5 h-4 w-4 accent-[#f16825]" />
-        <span>Post a summary automatically<span className="block text-xs text-slate-500">Turn this off to keep the schedule but stop posting.</span></span>
+        <span className="inline-flex items-center gap-1.5">Post a summary automatically<HelpTip text="Turn this off to keep the schedule but stop posting." /></span>
       </label>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -96,9 +100,7 @@ export function DiscordScheduleCard() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void call('save')} disabled={busy !== null} className={saveButton}>
-          {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Save
-        </button>
+        <SaveButton dirty={dirty} busy={busy === 'save'} disabled={busy !== null} onClick={() => void call('save')} />
         <button type="button" onClick={() => void call('send')} disabled={busy !== null || !data?.discordConfigured} title={data?.discordConfigured ? (form.frequency === 'weekly' ? 'Posts a summary of the last 7 days right now' : 'Posts a summary of the last 24 hours right now') : 'Set up a Discord webhook first'} className={secondaryButton}>
           {busy === 'send' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}Post one now
         </button>

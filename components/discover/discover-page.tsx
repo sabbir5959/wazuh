@@ -46,7 +46,7 @@ export function DiscoverPage() {
     <PageFrame
       eyebrow="Discover"
       title="All Logs"
-      description="Search every Wazuh event: query with Lucene syntax, pin filters, pick columns and drill into any document."
+      help="Lucene query syntax. Pin filters, pick the columns you want and open any document."
       actions={
         <div className="flex gap-2">
           <button type="button" onClick={() => state.update({ q: '', filters: [], columns: [], interval: 'auto', order: 'desc', range: DEFAULT_RANGE })} className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 hover:bg-white/[0.06]">

@@ -3,6 +3,7 @@ import {
   Activity,
   Archive,
   BarChart3,
+  BellOff,
   Brain,
   Bug,
   Bell,
@@ -48,7 +49,8 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
     items: [
       { label: 'Overview', href: '/', description: 'SOC command center', icon: Gauge, exact: true },
       { label: 'SOC Analysts', href: '/analyst', description: 'Shift handover and triage metrics', icon: Users, exact: true },
-      // Open to every signed-in account: it only ever shows the caller's own work.
+      // Hidden from roles that cannot read incidents: nothing can ever be assigned to them, so the
+      // page would stay empty for good. The sidebar reads the module from the href.
       { label: 'My Work', href: '/inbox', description: 'Incidents assigned to you and your notifications', icon: Inbox }
     ]
   },
@@ -87,14 +89,15 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
     items: [
       { label: 'Incidents', href: '/incidents', description: 'Case management', icon: LifeBuoy },
       { label: 'Response Actions', href: '/response', description: 'Containment and remediation', icon: Target },
-      { label: 'Notifications', href: '/notifications', description: 'Discord alert delivery', icon: Bell }
+      { label: 'Notifications', href: '/notifications', description: 'Alert forwarding and integrations', icon: Bell }
     ]
   },
   {
     label: 'Analysis',
     items: [
-      { label: 'Rules', href: '/analysis/rules', description: 'Rule health and tuning', icon: Layers3 },
-      { label: 'Noise Analysis', href: '/analysis/noise', description: 'Suppression candidates', icon: BarChart3 }
+      { label: 'Rule Activity', href: '/analysis/rules', description: 'What is firing, and how much', icon: BarChart3 },
+      { label: 'Noise Analysis', href: '/analysis/noise', description: 'Suppression candidates', icon: BellOff },
+      { label: 'Ruleset', href: '/ruleset', description: 'Rules, decoders and the XML behind them', icon: Layers3 }
     ]
   },
   {

@@ -156,7 +156,6 @@ export function ThreatHuntingPage({ view }: { view: 'dashboard' | 'events' }) {
     <PageFrame
       eyebrow="Investigation"
       title="Threat Hunting"
-      description="Hunt across every Wazuh alert: severity trends, MITRE ATT&CK techniques, authentication activity and the noisiest agents."
     >
       <QueryBar
         state={state}

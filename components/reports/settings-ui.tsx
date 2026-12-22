@@ -1,8 +1,9 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { HelpTip } from '@/components/soc/help-tip';
 
 // Shared look for the Report Settings cards, so every block on that page reads the same way:
-// icon + title + one plain-language line + an on/off badge, then the controls.
+// icon + title + a "?" with the one-line explanation + an on/off badge, then the controls.
 
 export const cardField = 'mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40';
 export const cardSelect = cardField;
@@ -17,7 +18,7 @@ const STATE_CLASS = {
 
 export type CardState = { tone: keyof typeof STATE_CLASS; label: string };
 
-export function SettingsCard({ icon: Icon, title, description, state, children }: { icon: LucideIcon; title: string; description: string; state?: CardState; children: ReactNode }) {
+export function SettingsCard({ icon: Icon, title, help, state, children }: { icon: LucideIcon; title: string; /** What this card sets up; it sits behind a "?" so the page stays short. */ help: string; state?: CardState; children: ReactNode }) {
   return (
     <section className="rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel">
       <div className="flex items-start gap-3">
@@ -25,9 +26,9 @@ export function SettingsCard({ icon: Icon, title, description, state, children }
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-white">{title}</h2>
+            <HelpTip text={help} />
             {state ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${STATE_CLASS[state.tone]}`}>{state.label}</span> : null}
           </div>
-          <p className="mt-0.5 text-sm text-slate-500">{description}</p>
         </div>
       </div>
       <div className="mt-4 space-y-4">{children}</div>

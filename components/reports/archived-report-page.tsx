@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2, Mail, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Loader2, Mail, Send, Trash2 } from 'lucide-react';
 import { PageFrame } from '@/components/soc/page-frame';
+import { HelpTip } from '@/components/soc/help-tip';
 import { EmptyState } from '@/components/soc/empty-state';
 import { useApi } from '@/components/soc/use-api';
 import type { ArchiveMeta, ArchiveRecord } from '@/lib/wazuh/report-archive';
@@ -12,6 +13,7 @@ import { EscalationFindings, EscalationNoteView } from './escalation-body';
 import { ReportActions } from './report-actions';
 import { ALL_SECTIONS, ReportBody, useTimezoneFormat } from './reports-page';
 import { alertDialog, confirmDialog } from '@/components/soc/confirm-dialog';
+import { useCrumb } from '@/components/soc/breadcrumbs';
 
 type Payload = { status: string; message?: string; record: ArchiveRecord; org: { orgName: string; timezone: string }; discordConfigured: boolean };
 
@@ -23,12 +25,17 @@ export function ArchivedReportPage({ id }: { id: string }) {
   const [sent, setSent] = useState<ArchiveMeta['sent'] | null>(null);
   const [deleting, setDeleting] = useState(false);
   const when = useTimezoneFormat(data?.org.timezone ?? 'Asia/Dhaka');
+  // The report's own title in the trail, so the way back to the archive is one click and named.
+  useCrumb(data?.record.title);
 
   if (error) return <EmptyState title="Report not found" description={error} />;
   if (initialLoading || !data) return <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading report…</div>;
 
   const { record, org } = data;
   const history = sent ?? record.sent ?? [];
+  // A day finished by hand is never emailed automatically, so the one reminder to send it sits here,
+  // and goes away as soon as it has gone out.
+  const awaitingSend = record.kind === 'daily' && record.trigger === 'manual' && !history.some((entry) => entry.channel === 'email');
 
   const remove = async () => {
     if (!(await confirmDialog({ title: 'Delete this report?', message: <><span className="text-slate-200">{record.title}</span> is removed from the archive. This cannot be undone.</>, confirmLabel: 'Delete report', tone: 'danger' }))) return;
@@ -45,7 +52,6 @@ export function ArchivedReportPage({ id }: { id: string }) {
     <PageFrame
       eyebrow={KIND_EYEBROW[record.kind]}
       title={record.title}
-      description={`${when(record.window.start)} → ${when(record.window.end)} (${org.timezone}) · created ${when(record.createdAt)} by ${record.trigger === 'scheduled' ? 'the daily schedule' : record.createdBy}. The numbers are frozen as of creation.`}
       actions={
         <div className="flex gap-2">
           <Link href="/reports/archive" className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.04] px-3 py-1.5 text-sm text-slate-200 hover:bg-white/[0.08]"><ArrowLeft className="h-4 w-4" />Archive</Link>
@@ -55,8 +61,21 @@ export function ArchivedReportPage({ id }: { id: string }) {
         </div>
       }
     >
+      {/* The period and the author are the record's own facts, so they stay on the page. */}
+      <p className="text-sm text-slate-400">
+        {when(record.window.start)} → {when(record.window.end)} ({org.timezone}) · created {when(record.createdAt)} by{' '}
+        {record.trigger === 'scheduled' ? 'the daily schedule' : record.createdBy}
+        <HelpTip text="The numbers in this report are frozen as of the moment it was created." className="ml-1.5" />
+      </p>
+
+      {awaitingSend ? (
+        <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/[0.07] px-3 py-2 text-sm text-amber-100">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <span>You finished this day early, so it will not be emailed on its own. Read it through, then press <span className="font-medium">Email to senior</span> below.</span>
+        </div>
+      ) : null}
+
       <section className="rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel">
-        <div className="mb-3 text-sm text-slate-400">Export it (PDF, HTML, CSV, JSON), email it to a senior with the PDF attached, or post it to Discord.</div>
         <ReportActions record={record} org={org} discordConfigured={data.discordConfigured} onSent={(item) => setSent(item.sent)} />
         {history.length ? (
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-white/10 pt-3 text-xs text-slate-500">

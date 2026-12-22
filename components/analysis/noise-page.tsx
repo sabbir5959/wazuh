@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, ArrowRight, CheckCircle2, Info } from 'lucide-react';
 import { PageFrame } from '@/components/soc/page-frame';
@@ -8,7 +9,9 @@ import { TimeControls, usePageTime } from '@/components/soc/live-controls';
 import { useApi } from '@/components/soc/use-api';
 import { CHART_COLORS } from '@/lib/chart-theme';
 import type { NoiseCandidate, NoiseReport } from '@/lib/wazuh/rule-analytics';
+import type { AgentSummary } from '@/lib/wazuh/types';
 import { CopyBlock, LevelBadge, PANEL, Sparkline, fmt, pct } from './analysis-ui';
+import { useMe } from '@/components/auth/session-context';
 
 type Payload = { status: 'connected' | 'demo' | 'error'; message?: string; updatedAt: string; report: NoiseReport | null };
 
@@ -24,6 +27,8 @@ function ScoreBadge({ score }: { score: number }) {
 
 function CandidateCard({ item, total, linkParams }: { item: NoiseCandidate; total: number; linkParams: Record<string, string> }) {
   const suggestion = item.suggestion;
+  // The snippet has to land in a file; offer the editor rather than leaving it as a copy-paste job.
+  const canEditRuleset = useMe().can('ruleset', 'edit');
   return (
     <article className={PANEL}>
       <div className="flex gap-4">
@@ -63,6 +68,9 @@ function CandidateCard({ item, total, linkParams }: { item: NoiseCandidate; tota
         )}
         <div className="mt-3 flex flex-wrap gap-3 text-sm">
           <Link href={`/alerts?${new URLSearchParams({ ruleId: item.ruleId, ...linkParams })}`} className="inline-flex items-center gap-1 text-brand-300 hover:text-brand-200">See these alerts <ArrowRight className="h-3.5 w-3.5" /></Link>
+          {canEditRuleset && suggestion.kind === 'child-rule' ? (
+            <Link href="/ruleset/files?kind=rules&file=local_rules.xml&dir=etc/rules" className="inline-flex items-center gap-1 text-brand-300 hover:text-brand-200">Open local_rules.xml <ArrowRight className="h-3.5 w-3.5" /></Link>
+          ) : null}
           <Link href={`/analysis/rules?${new URLSearchParams(linkParams)}`} className="text-slate-400 hover:text-slate-200">All rules</Link>
         </div>
       </div>
@@ -72,8 +80,22 @@ function CandidateCard({ item, total, linkParams }: { item: NoiseCandidate; tota
 
 export function NoisePage() {
   const time = usePageTime({ defaultRefreshSeconds: 0 });
-  const { data, initialLoading, loading, error } = useApi<Payload>(time.timeQuery ? `/api/analysis/noise?${time.timeQuery}` : null, time.tick);
+  // One agent at a time, because "noisy" on a manager that also takes appliance syslog is a very
+  // different list from "noisy" across the estate. The id lives in the URL so the Agents page can
+  // link straight here.
+  const [agent, setAgent] = useState('');
+  useEffect(() => { setAgent(new URLSearchParams(window.location.search).get('agent') ?? ''); }, []);
+  const chooseAgent = (next: string) => {
+    setAgent(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next) params.set('agent', next); else params.delete('agent');
+    window.history.replaceState(null, '', `${window.location.pathname}${params.toString() ? `?${params}` : ''}`);
+  };
+
+  const agents = useApi<AgentSummary>('/api/agents', 0);
+  const { data, initialLoading, loading, error } = useApi<Payload>(time.timeQuery ? `/api/analysis/noise?${time.timeQuery}${agent ? `&agent=${encodeURIComponent(agent)}` : ''}` : null, time.tick);
   const report = data?.report ?? null;
+  const agentName = report?.agent?.name ?? agents.data?.items?.find((item) => item.id === agent)?.name ?? null;
   const share = report && report.total ? report.reducible / report.total : 0;
   const suppressible = report?.candidates.filter((item) => item.suggestion.kind !== 'investigate').length ?? 0;
 
@@ -81,8 +103,26 @@ export function NoisePage() {
     <PageFrame
       eyebrow="Analysis"
       title="Noise Analysis"
-      description="Rules that produce a lot of alerts with little security value, and how to quiet them in Wazuh. Nothing here changes Wazuh; copy the snippet and apply it yourself."
-      actions={<div className="flex flex-col items-start gap-2 xl:items-end"><TimeControls time={time} refreshing={loading} /><div className="text-sm text-slate-500">Updated {data?.updatedAt ? new Date(data.updatedAt).toLocaleTimeString() : '—'}</div></div>}
+      help="Rules with many alerts and little security value. Nothing here changes Wazuh — copy the snippet and apply it yourself."
+      actions={
+        <div className="flex flex-col items-start gap-2 xl:items-end">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-2 text-sm text-slate-400">
+              Agent
+              <select
+                value={agent}
+                onChange={(event) => chooseAgent(event.target.value)}
+                className="rounded-md border border-white/10 bg-slate-950/70 px-2 py-1.5 text-sm text-slate-100 outline-none focus:border-brand-500/40"
+              >
+                <option value="">All agents</option>
+                {(agents.data?.items ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}{item.id === '000' ? ' (manager)' : ''}</option>)}
+              </select>
+            </label>
+            <TimeControls time={time} refreshing={loading} />
+          </div>
+          <div className="text-sm text-slate-500">Updated {data?.updatedAt ? new Date(data.updatedAt).toLocaleTimeString() : '—'}</div>
+        </div>
+      }
     >
       {error || (data && data.status !== 'connected') ? <EmptyState title="Noise analysis unavailable" description={error ?? data?.message ?? 'The Wazuh Indexer could not be reached.'} /> : null}
       {initialLoading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Analysing rule volumes…</div> : null}
@@ -92,7 +132,7 @@ export function NoisePage() {
           <section className={PANEL}>
             {report.candidates.length ? (
               <>
-                <div className="text-sm text-slate-400">If you suppress the {suppressible} rule{suppressible === 1 ? '' : 's'} below</div>
+                <div className="text-sm text-slate-400">If you suppress the {suppressible} rule{suppressible === 1 ? '' : 's'} below{agentName ? <> · counted on <span className="text-slate-200">{agentName}</span> only</> : null}</div>
                 <div className="mt-1 text-xl font-semibold sm:text-2xl text-white">
                   {fmt(report.reducible)} <span className="text-base font-normal text-slate-400">of {fmt(report.total)} alerts disappear</span> <span className="text-emerald-300">(−{pct(share, 0)})</span>
                 </div>
@@ -106,7 +146,7 @@ export function NoisePage() {
                 </div>
               </>
             ) : (
-              <div className="flex items-center gap-2 text-sm text-slate-300"><CheckCircle2 className="h-5 w-5 text-emerald-400" />No noisy rules found in this time range ({fmt(report.total)} alerts from {report.ruleCount} rules).</div>
+              <div className="flex items-center gap-2 text-sm text-slate-300"><CheckCircle2 className="h-5 w-5 text-emerald-400" />No noisy rules found {agentName ? `on ${agentName} ` : ''}in this time range ({fmt(report.total)} alerts from {report.ruleCount} rules).</div>
             )}
           </section>
 
@@ -117,7 +157,7 @@ export function NoisePage() {
             </span>
           </div>
 
-          {report.candidates.map((item) => <CandidateCard key={item.ruleId} item={item} total={report.total} linkParams={time.linkParams} />)}
+          {report.candidates.map((item) => <CandidateCard key={item.ruleId} item={item} total={report.total} linkParams={agent ? { ...time.linkParams, agent } : time.linkParams} />)}
         </div>
       ) : null}
     </PageFrame>

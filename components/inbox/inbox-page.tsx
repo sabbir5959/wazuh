@@ -54,7 +54,6 @@ export function InboxPage() {
     <PageFrame
       eyebrow="My work"
       title={me?.name ? `${me.name}'s queue` : 'My work'}
-      description="The incidents you own and what has changed on them. Anyone who assigns you an incident, or changes one you own, leaves a line here."
       actions={
         <div className="flex items-center gap-2">
           {inbox?.unread ? (

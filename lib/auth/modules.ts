@@ -14,7 +14,7 @@ export const MODULES = [
   { key: 'threatHunting', label: 'Threat Hunting', group: 'Investigation', editable: false },
   { key: 'investigations', label: 'Investigations', group: 'Investigation', editable: false },
   { key: 'network', label: 'Network Analysis', group: 'Investigation', editable: false },
-  { key: 'agents', label: 'Agents', group: 'Investigation', editable: false },
+  { key: 'agents', label: 'Agents', group: 'Investigation', editable: true },
   { key: 'vulnerabilities', label: 'Vulnerability Detection', group: 'Security Detection', editable: false },
   { key: 'malware', label: 'Malware Detection', group: 'Security Detection', editable: false },
   { key: 'fim', label: 'File Integrity Monitoring', group: 'Security Detection', editable: false },
@@ -22,8 +22,9 @@ export const MODULES = [
   { key: 'threatIntel', label: 'Threat Intelligence', group: 'Intelligence', editable: false },
   { key: 'incidents', label: 'Incidents', group: 'Response', editable: true },
   { key: 'response', label: 'Response Actions', group: 'Response', editable: true },
-  { key: 'notifications', label: 'Notifications (Discord)', group: 'Response', editable: true },
+  { key: 'notifications', label: 'Notifications & integrations', group: 'Response', editable: true },
   { key: 'analysis', label: 'Rules & Noise Analysis', group: 'Analysis', editable: false },
+  { key: 'ruleset', label: 'Ruleset (rules & decoders)', group: 'Analysis', editable: true },
   { key: 'compliance', label: 'Regulatory Compliance', group: 'Compliance', editable: false },
   { key: 'sca', label: 'Configuration Assessment', group: 'Compliance', editable: false },
   { key: 'reports', label: 'Reports, Archive & Escalations', group: 'Reporting', editable: true },
@@ -57,7 +58,7 @@ export function cleanPermissions(input: unknown): Permissions {
 // --- Which module a path belongs to --------------------------------------------------------------
 
 /** Pages open to every signed-in user, and pages/APIs open to everyone. */
-export const SIGNED_IN_PAGES = ['/account', '/no-access', '/inbox'];
+export const SIGNED_IN_PAGES = ['/account', '/no-access'];
 export const PUBLIC_PATHS = ['/login', '/api/auth/login'];
 
 const PAGES: Array<{ prefix: string; module: ModuleKey; exact?: boolean }> = [
@@ -78,12 +79,17 @@ const PAGES: Array<{ prefix: string; module: ModuleKey; exact?: boolean }> = [
   { prefix: '/response', module: 'response' },
   { prefix: '/notifications', module: 'notifications' },
   { prefix: '/analysis', module: 'analysis' },
+  { prefix: '/ruleset', module: 'ruleset' },
   { prefix: '/compliance', module: 'compliance' },
   { prefix: '/sca', module: 'sca' },
   { prefix: '/reports', module: 'reports' },
   { prefix: '/management', module: 'management' },
   { prefix: '/audit', module: 'audit' },
-  { prefix: '/users', module: 'users' }
+  { prefix: '/users', module: 'users' },
+  // My Work holds nothing but incidents assigned to you, and `listAssignees` only offers an
+  // incident to a role that can read one — so without that, the page can never fill. Last in the
+  // list so it is never anyone's landing page.
+  { prefix: '/inbox', module: 'incidents' }
 ];
 
 // `module` owns the API (its "edit" is needed to change anything). `readers` are the other modules
@@ -115,6 +121,7 @@ const APIS: Array<{ prefix: string; module: ModuleKey; readers?: ModuleKey[] }> 
   { prefix: '/api/incidents', module: 'incidents' },
   { prefix: '/api/notifications', module: 'notifications' },
   { prefix: '/api/analysis', module: 'analysis' },
+  { prefix: '/api/ruleset', module: 'ruleset' },
   { prefix: '/api/compliance', module: 'compliance' },
   { prefix: '/api/sca', module: 'sca' },
   { prefix: '/api/reports', module: 'reports' },
@@ -127,7 +134,9 @@ const APIS: Array<{ prefix: string; module: ModuleKey; readers?: ModuleKey[] }> 
 /** APIs any signed-in user may call (status bar, IP location, own account). */
 // `/api/management/pulse` is the header health badge: a level and the names of the failing areas
 // only. The figures and log lines behind it stay on `/api/management`, which the module guards.
-// `/api/my` only ever returns the caller's own rows: the username comes from the session.
+// `/api/my` only ever returns the caller's own rows: the username comes from the session. It stays
+// signed-in rather than guarded by `incidents` because marking your own notifications read is a
+// POST, and an owner whose role may read incidents but not edit them must still be able to do it.
 const SIGNED_IN_APIS = ['/api/health', '/api/geoip', '/api/auth', '/api/management/pulse', '/api/my'];
 
 const matches = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);

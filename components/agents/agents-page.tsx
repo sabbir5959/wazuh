@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { LucideIcon } from 'lucide-react';
-import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2, Clock, Plus, Search, Server, Users, WifiOff, X } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2, Clock, Loader2, Plus, Search, Server, Trash2, Users, WifiOff, X } from 'lucide-react';
 import { PageFrame } from '@/components/soc/page-frame';
 import { DeployAgentDrawer } from '@/components/agents/deploy-agent-drawer';
 import { AgentInventory, formatInventoryTime } from '@/components/agents/agent-inventory';
@@ -12,6 +12,9 @@ import { describeRange, type TimeBounds } from '@/lib/discover/date-math';
 import { useApi } from '@/components/soc/use-api';
 import { timeAgo } from '@/lib/wazuh/priority';
 import type { AgentAlertCount, AgentDevice, AgentRow, AgentStatus, AgentSummary, AlertRow, ApiMode, SeverityLabel } from '@/lib/wazuh/types';
+import { HelpTip } from '@/components/soc/help-tip';
+import { useMe } from '@/components/auth/session-context';
+import { alertDialog, confirmDialog } from '@/components/soc/confirm-dialog';
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 
@@ -88,9 +91,9 @@ function StatusCard({ label, value, icon: Icon, tone, active, onClick, loading }
   );
 }
 
-function BreakdownPanel({ title, subtitle, rows, onSelect, selected }: {
+function BreakdownPanel({ title, help, rows, onSelect, selected }: {
   title: string;
-  subtitle: string;
+  help: string;
   rows: Array<{ key: string; label: string; count: number; note?: string; warn?: boolean }>;
   onSelect?: (key: string) => void;
   selected?: string;
@@ -98,8 +101,10 @@ function BreakdownPanel({ title, subtitle, rows, onSelect, selected }: {
   const max = rows.reduce((value, row) => Math.max(value, row.count), 0);
   return (
     <div className={PANEL}>
-      <h2 className="text-base font-semibold text-white">{title}</h2>
-      <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>
+      <div className="flex items-center gap-2">
+        <h2 className="text-base font-semibold text-white">{title}</h2>
+        <HelpTip text={help} />
+      </div>
       <div className="mt-4 space-y-1">
         {rows.length === 0 ? <div className="py-4 text-center text-sm text-slate-500">No data.</div> : rows.slice(0, 6).map((row) => (
           <button
@@ -243,8 +248,39 @@ function DeviceSection({ agentId }: { agentId: string }) {
   );
 }
 
-function AgentDrawer({ agent, range, timeQuery, onClose }: { agent: AgentView; range: TimeBounds; timeQuery: string | null; onClose: () => void }) {
+function AgentDrawer({ agent, range, timeQuery, onClose, onRemoved }: { agent: AgentView; range: TimeBounds; timeQuery: string | null; onClose: () => void; onRemoved: () => void }) {
   const recent = useApi<AlertsPayload>(timeQuery ? `/api/alerts?${timeQuery}&${new URLSearchParams({ agent: agent.id, pageSize: '10' })}` : null, 0);
+  // Removing is destructive and reaches the real manager, so only a role with edit on Agents even
+  // sees the button, and the manager's own entry never offers it.
+  const me = useMe();
+  const canRemove = me.can('agents', 'edit') && !agent.isManager;
+  const canTune = me.can('analysis', 'view');
+  const [removing, setRemoving] = useState(false);
+
+  const remove = async () => {
+    const ok = await confirmDialog({
+      title: 'Remove this agent?',
+      message: (
+        <>
+          <span className="text-slate-200">{agent.name}</span> (agent {agent.id}) is de-registered from the Wazuh manager. It stops reporting, and its
+          key has to be issued again before it can come back. Alerts it already sent stay in the archive.
+        </>
+      ),
+      confirmLabel: 'Remove agent',
+      tone: 'danger'
+    });
+    if (!ok) return;
+    setRemoving(true);
+    try {
+      const response = await fetch(`/api/agents/${encodeURIComponent(agent.id)}`, { method: 'DELETE' });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error || payload?.message || `Request failed (${response.status})`);
+      onRemoved();
+    } catch (reason) {
+      setRemoving(false);
+      void alertDialog({ title: 'Could not remove the agent', message: reason instanceof Error ? reason.message : 'Please try again.', tone: 'danger' });
+    }
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -261,9 +297,21 @@ function AgentDrawer({ agent, range, timeQuery, onClose }: { agent: AgentView; r
             <h3 className="mt-1 truncate text-base font-semibold text-white">{agent.name}</h3>
             <div className="mt-2"><StatusBadge status={agent.status} /></div>
           </div>
-          <button type="button" onClick={onClose} className="rounded-md border border-white/10 bg-white/[0.03] p-2 text-slate-200 hover:bg-white/[0.06]" aria-label="Close agent details">
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {canRemove ? (
+              <button
+                type="button"
+                onClick={() => void remove()}
+                disabled={removing}
+                className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-3 py-2 text-sm text-slate-400 hover:border-red-500/30 hover:text-red-300 disabled:opacity-50"
+              >
+                {removing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}Remove
+              </button>
+            ) : null}
+            <button type="button" onClick={onClose} className="rounded-md border border-white/10 bg-white/[0.03] p-2 text-slate-200 hover:bg-white/[0.06]" aria-label="Close agent details">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-auto p-5">
@@ -286,9 +334,16 @@ function AgentDrawer({ agent, range, timeQuery, onClose }: { agent: AgentView; r
           <div>
             <div className="mb-3 flex items-center justify-between">
               <h4 className="text-base font-semibold text-white">Latest alerts</h4>
-              <Link href={`/alerts?${new URLSearchParams({ agent: agent.id, ...range })}`} className="inline-flex items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
-                Open all alerts <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-4">
+                {canTune ? (
+                  <Link href={`/analysis/noise?${new URLSearchParams({ agent: agent.id, ...range })}`} className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200">
+                    Why so many? <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                ) : null}
+                <Link href={`/alerts?${new URLSearchParams({ agent: agent.id, ...range })}`} className="inline-flex items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
+                  Open all alerts <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
             </div>
             {recent.initialLoading ? (
               <div className="space-y-2">{[0, 1, 2].map((index) => <Skeleton key={index} className="h-14" />)}</div>
@@ -397,7 +452,6 @@ export function AgentsPage() {
     <PageFrame
       eyebrow="Investigation"
       title="Agents"
-      description="Every endpoint reporting to Wazuh: who is online, who went silent, and which hosts are generating alerts."
       actions={
         <div className="flex flex-col items-start gap-2 xl:items-end">
           <div className="flex flex-wrap items-center gap-2">
@@ -445,8 +499,8 @@ export function AgentsPage() {
         {loading ? [0, 1, 2].map((index) => <Skeleton key={index} className="h-64 rounded-lg" />) : (
           <>
             <AttentionPanel agents={agents} onSelect={setSelected} />
-            <BreakdownPanel title="Operating systems" subtitle="Click to filter the table" rows={osRows} onSelect={setOsFilter} selected={osFilter} />
-            <BreakdownPanel title="Agent versions" subtitle="Agents older than the manager are flagged" rows={versionRows} />
+            <BreakdownPanel title="Operating systems" help="Click to filter the table" rows={osRows} onSelect={setOsFilter} selected={osFilter} />
+            <BreakdownPanel title="Agent versions" help="Agents older than the manager are flagged" rows={versionRows} />
           </>
         )}
       </section>
@@ -540,7 +594,15 @@ export function AgentsPage() {
         </div>
       </section>
 
-      {selected ? <AgentDrawer agent={selected} range={time.range} timeQuery={time.timeQuery} onClose={() => setSelected(null)} /> : null}
+      {selected ? (
+        <AgentDrawer
+          agent={selected}
+          range={time.range}
+          timeQuery={time.timeQuery}
+          onClose={() => setSelected(null)}
+          onRemoved={() => { setSelected(null); time.refreshNow(); }}
+        />
+      ) : null}
       {deployOpen ? <DeployAgentDrawer onClose={() => setDeployOpen(false)} /> : null}
     </PageFrame>
   );

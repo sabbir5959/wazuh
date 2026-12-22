@@ -9,6 +9,7 @@ import { STATUS_LABELS, type IncidentStatus } from '@/lib/wazuh/incident-types';
 import type { EscalationData, EscalationGroup, EscalationNote } from '@/lib/wazuh/escalation';
 import { evidenceSubtitle, groupEvents } from '@/lib/wazuh/escalation-events';
 import { useTimezoneFormat } from './reports-page';
+import { HelpTip } from '@/components/soc/help-tip';
 
 const fmt = (value: number) => value.toLocaleString();
 const PRIORITY_STYLE = {
@@ -17,12 +18,15 @@ const PRIORITY_STYLE = {
   P3: 'border-yellow-500/40 bg-yellow-500/10 text-yellow-100'
 } as const;
 
-export function Panel({ title, subtitle, children, right }: { title: string; subtitle?: string; children: ReactNode; right?: ReactNode }) {
+export function Panel({ title, subtitle, help, children, right }: { title: string; subtitle?: string; help?: string; children: ReactNode; right?: ReactNode }) {
   return (
     <section className="break-inside-avoid rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-white">{title}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-white">{title}</h2>
+            {help ? <HelpTip text={help} className="print:hidden" /> : null}
+          </div>
           {subtitle ? <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p> : null}
         </div>
         {right}
@@ -99,7 +103,7 @@ export function EscalationFindings({ data, timezone, selected, onToggle }: { dat
         ))}
       </div>
 
-      <Panel title="Findings by rule" subtitle={onToggle ? 'Untick anything that is not part of this escalation (false positives, known noise).' : 'Who, where and when for each rule that fired.'}>
+      <Panel title="Findings by rule" help={onToggle ? 'Untick anything that is not part of this escalation (false positives, known noise).' : 'Who, where and when for each rule that fired.'}>
         {data.groups.length ? (
           <div className="space-y-3">
             {data.groups.map((group) => <GroupCard key={group.ruleId} group={group} when={when} selected={selected ? selected.has(group.ruleId) : undefined} onToggle={onToggle ? () => onToggle(group.ruleId) : undefined} />)}
@@ -108,7 +112,7 @@ export function EscalationFindings({ data, timezone, selected, onToggle }: { dat
       </Panel>
 
       {data.incidents.length ? (
-        <Panel title="Open high / critical incidents" subtitle="Included in the report as context.">
+        <Panel title="Open high / critical incidents" help="Included in the report as context.">
           <ul className="divide-y divide-white/5 text-sm">
             {data.incidents.map((item) => (
               <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">

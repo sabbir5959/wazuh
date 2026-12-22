@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { can, type Access, type ModuleKey, type Permissions } from '@/lib/auth/modules';
+import { can, pageModule, type Access, type ModuleKey, type Permissions } from '@/lib/auth/modules';
 
 export type Me = {
   user: { id: string; username: string; name: string; email: string; roleId: string; mustChangePassword: boolean };
@@ -44,6 +44,21 @@ export function MeProvider({ enabled, children }: { enabled: boolean; children: 
 }
 
 export const useMe = () => useContext(MeContext);
+
+/**
+ * Whether this role may open a page link. Use it to drop a link the role cannot follow — a warning
+ * or a number nobody can act on is worse than no warning, because it looks broken. Pages outside
+ * the module map are open to any signed-in user, so they always pass. Until the session has loaded
+ * nothing is assumed: links stay plain until we know.
+ */
+export function useCanOpen() {
+  const { me } = useMe();
+  return useCallback((href: string) => {
+    const path = href.split(/[?#]/)[0] || '/';
+    const module = pageModule(path);
+    return module ? can(me?.permissions, module, 'view') : Boolean(me);
+  }, [me]);
+}
 
 export async function signOut() {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);

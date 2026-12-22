@@ -4,7 +4,7 @@ import path from 'node:path';
 import { draftNote, ESCALATION_LEVELS, ESCALATION_PRIORITIES, getEscalationData, type EscalationData, type EscalationNote, type EscalationPriority } from './escalation';
 import { currentActor } from '../auth/actor';
 import { isIndexerConfigured } from './indexer-client';
-import { currentSlot, readPlatformStore } from './platform-settings';
+import { coversWholeDay, currentSlot, readPlatformStore } from './platform-settings';
 import { getReport, type Report } from './report';
 import { isIsoDate } from './time-window';
 
@@ -223,8 +223,48 @@ const DAY_MS = 86_400_000;
 const SETTLE_MS = 10 * 60_000;
 const RETRY_MS = 15 * 60_000;
 
+const hourLabel = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
+
 function localDay(at: Date, timezone: string) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+}
+
+/** Builds the archive record for one daily window; `partial` marks a day ended early by hand. */
+function dailyRecord(report: Report, at: { start: Date; end: Date; day: string; tz: string; partial: boolean; by: string }): ArchiveRecord {
+  const { start, end, day, tz, partial, by } = at;
+  const date = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(start);
+  const clock = (value: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(value);
+  // The hours are in the title so an office-hours or early-finish report is never mistaken for a
+  // full day, in the archive or in the email subject.
+  const whole = !partial && clock(start) === clock(end);
+  const hours = whole ? '' : ` · ${clock(start)}–${clock(end)}`;
+  return {
+    id: randomUUID(),
+    kind: 'daily',
+    title: `Daily SOC report · ${date}${hours}`,
+    day,
+    window: { start: start.toISOString(), end: end.toISOString() },
+    createdAt: new Date().toISOString(),
+    createdBy: by,
+    trigger: partial ? 'manual' : 'scheduled',
+    headline: reportHeadline(report),
+    sent: [],
+    report
+  };
+}
+
+/**
+ * The daily report a timed email should carry. Three conditions keep it to exactly one mail a day:
+ *  - `scheduled` only, so a report finished by hand is never emailed behind the analyst's back;
+ *  - not emailed already, so a report sent from the dialog is not sent twice;
+ *  - recent, so days filled in after downtime are archived quietly instead of arriving in a batch.
+ */
+export async function dailyDueForEmail(notBefore: Date) {
+  const index = await readIndex();
+  const meta = index
+    .filter((item) => item.kind === 'daily' && item.trigger === 'scheduled' && !item.sent.some((entry) => entry.channel === 'email') && Date.parse(item.window.end) >= notBefore.getTime())
+    .sort((a, b) => Date.parse(b.window.end) - Date.parse(a.window.end))[0];
+  return meta ? ((await getArchived(meta.id)) as ArchiveRecord) : null;
 }
 
 let running = false;
@@ -238,14 +278,17 @@ export async function runDailyArchiveOnce() {
     const { settings } = await readPlatformStore();
     if (!settings.dailyArchive.enabled || !isIndexerConfigured()) return;
     const tz = settings.timezone;
-    const midnight = (at: Date) => currentSlot({ enabled: true, frequency: 'daily', hour: 0, weekday: 0 }, tz, at) as Date;
+    const { dayStart, dayEnd } = settings.dailyArchive;
+    // The most recent local `hour` at or before `at` — DST-safe, where a day is not exactly 24 h.
+    const slotAt = (hour: number, at: Date) => currentSlot({ enabled: true, frequency: 'daily', hour, weekday: 0 }, tz, at) as Date;
     const index = await readIndex();
     const have = new Set(index.filter((item) => item.kind === 'daily' && item.day).map((item) => item.day));
 
-    let end = midnight(new Date(Date.now() - SETTLE_MS));
+    // Each report covers dayStart → dayEnd in the platform timezone; equal hours mean the whole day,
+    // so `end` is the last midnight and `start` the one before it, exactly as it always was.
+    let end = slotAt(dayEnd, new Date(Date.now() - SETTLE_MS));
     for (let step = 0; step < BACKFILL_DAYS; step += 1) {
-      // Midnight before `end` (works across DST changes, where a day is not exactly 24 h).
-      const start = midnight(new Date(end.getTime() - 1));
+      const start = slotAt(dayStart, new Date(end.getTime() - 1));
       const day = localDay(start, tz);
       if (!have.has(day)) {
         const report = await getReport({ start: start.toISOString(), end: end.toISOString() });
@@ -253,17 +296,20 @@ export async function runDailyArchiveOnce() {
           retryAt = Date.now() + RETRY_MS;
           return;
         }
-        const label = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(start);
-        const record: ArchiveRecord = { id: randomUUID(), kind: 'daily', title: `Daily SOC report · ${label}`, day, window: { start: start.toISOString(), end: end.toISOString() }, createdAt: new Date().toISOString(), createdBy: 'system', trigger: 'scheduled', headline: reportHeadline(report), sent: [], report };
+        const record = dailyRecord(report, { start, end, day, tz, partial: false, by: 'system' });
         await store(record);
-        // Only the newest day is emailed; days filled in after downtime are just archived.
-        if (step === 0) {
+        // Only the newest day is emailed, and only when the email is set to go as soon as the
+        // report is ready; a chosen send time is handled by runDailyEmailOnce instead. Days filled
+        // in after downtime are just archived.
+        if (step === 0 && settings.email.sendHour == null) {
           const { emailDailyReport } = await import('./report-email');
           await emailDailyReport(record).catch((error) => console.error('Daily report email failed', error));
         }
         return; // One report per minute keeps the Indexer load small.
       }
-      end = start;
+      // Step back to the window before this one. Measuring from `start` itself (not a millisecond
+      // before it) is what keeps back-to-back whole-day windows from skipping a day.
+      end = slotAt(dayEnd, start);
     }
     await prune(settings.dailyArchive.retentionDays);
   } catch (error) {
@@ -272,6 +318,38 @@ export async function runDailyArchiveOnce() {
   } finally {
     running = false;
   }
+}
+
+/**
+ * "I am leaving — close the day here." Writes today's report from the start of the working day up
+ * to now and stores it as today's daily report, so the automatic one does not write a second copy.
+ * It is not emailed here: the analyst reviews it on its own page and sends it from there, and the
+ * timed email skips it (see dailyDueForEmail) precisely because it was written by hand.
+ */
+export async function runDailyNow() {
+  const { settings } = await readPlatformStore();
+  if (!isIndexerConfigured()) throw new ArchiveInputError('Wazuh Indexer is not configured');
+  const tz = settings.timezone;
+  const { dayStart, dayEnd } = settings.dailyArchive;
+  const now = new Date();
+  const slotAt = (hour: number, at: Date) => currentSlot({ enabled: true, frequency: 'daily', hour, weekday: 0 }, tz, at) as Date;
+
+  // The working day that is running right now: its start is the last `dayStart` that has passed.
+  const start = slotAt(dayStart, now);
+  const day = localDay(start, tz);
+  // A whole-day setting has no "early": the day it belongs to is simply today.
+  const fullEnd = coversWholeDay(settings.dailyArchive) ? null : slotAt(dayEnd, now);
+  if (fullEnd && fullEnd.getTime() >= start.getTime()) throw new ArchiveInputError('Today\u2019s report has already been covered — the working day has ended.');
+  if (now.getTime() - start.getTime() < 60_000) throw new ArchiveInputError('The working day has only just started — there is nothing to report yet.');
+
+  const index = await readIndex();
+  if (index.some((item) => item.kind === 'daily' && item.day === day)) throw new ArchiveInputError('Today\u2019s report is already in the archive.');
+
+  const report = await getReport({ start: start.toISOString(), end: now.toISOString() });
+  if (!report.alerts.ok) throw new ArchiveInputError('The alert data could not be read, so the report would be incomplete. Try again in a minute.');
+  const record = dailyRecord(report, { start, end: now, day, tz, partial: true, by: await currentActor() });
+  await store(record);
+  return record;
 }
 
 let lastPrune = 0;

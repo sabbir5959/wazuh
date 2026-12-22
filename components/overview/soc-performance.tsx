@@ -8,6 +8,7 @@ import { useApi } from '@/components/soc/use-api';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
 import { STATUS_LABELS, type IncidentStatus } from '@/lib/wazuh/incident-types';
 import type { SocMetrics } from '@/lib/wazuh/soc-metrics';
+import { HelpTip } from '@/components/soc/help-tip';
 
 // How the team is doing, not how loud the alerts are: what was opened and closed, how quickly it was
 // picked up, how much of it was noise, and who carried it. All of it from the dashboard's own
@@ -33,8 +34,10 @@ function Head({ title, hint, href, linkLabel }: { title: string; hint?: string; 
   return (
     <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
       <div>
-        <h3 className="text-sm font-medium text-slate-200">{title}</h3>
-        {hint ? <p className="mt-0.5 text-xs text-slate-500">{hint}</p> : null}
+        <h3 className="flex items-center gap-1.5 text-sm font-medium text-slate-200">
+          {title}
+          {hint ? <HelpTip text={hint} /> : null}
+        </h3>
       </div>
       {href ? <Link href={href} className="text-xs text-brand-300 hover:text-brand-200">{linkLabel ?? 'Open'} →</Link> : null}
     </div>
@@ -136,7 +139,7 @@ export function SocPerformance({ timeQuery, tick, alertsTotal, rangeLabel }: { t
             <div className="h-full" style={{ width: `${100 - (fp.percent ?? 0)}%`, background: STATUS_COLORS.low }} />
             <div className="h-full" style={{ width: `${fp.percent ?? 0}%`, background: CHART_COLORS.axis }} />
           </div>
-          <p className="text-xs text-slate-500">A high share here is a tuning job: check the noisiest rules on <Link href="/analysis/noise" className="text-brand-300 hover:text-brand-200">Noise Analysis</Link>.</p>
+          <p className="text-xs text-slate-500">A high share is a tuning job: <Link href="/analysis/noise" className="text-brand-300 hover:text-brand-200">Noise Analysis</Link></p>
         </div>
       </div>
     );

@@ -1,7 +1,7 @@
 import { requestIndexer } from './indexer-client';
 import { getRuleDefinitions, type RuleDefinition } from './manager-client';
 import { DENY_CLAUSE } from './network-analytics';
-import { DESTINATION_IP_FIELDS, SOURCE_IP_FIELDS } from './query-builder';
+import { anyTermClause, DESTINATION_IP_FIELDS, SOURCE_IP_FIELDS } from './query-builder';
 import { histogramFor, windowOrDefault, type TimeWindow } from './time-window';
 
 import { alertsSearchPath } from './indices';
@@ -58,7 +58,12 @@ function coefficientOfVariation(values: number[]) {
   return round(sd / mean, 2);
 }
 
-export async function getRuleStats(window: Partial<TimeWindow>): Promise<RuleStats> {
+/**
+ * `agent` narrows everything to one agent id, so "35% of all alerts" means 35% of that agent's
+ * alerts. On a manager that also receives syslog from network appliances, that is the only way to
+ * see what one host is actually producing.
+ */
+export async function getRuleStats(window: Partial<TimeWindow>, agent?: string | null): Promise<RuleStats> {
   const { start, end } = windowOrDefault(window);
   const startMs = Date.parse(start);
   const endMs = Date.parse(end);
@@ -66,9 +71,12 @@ export async function getRuleStats(window: Partial<TimeWindow>): Promise<RuleSta
   const histogram = histogramFor({ start, end }, 'timestamp');
   const range = (gte: string, lt: string) => ({ range: { timestamp: { gte, lt, format: 'strict_date_optional_time' } } });
 
+  // agent.id is mapped as a keyword in the stock template and as agent.id.keyword in some
+  // custom ones, so the same defensive clause the alert search uses is reused here.
+  const onlyAgent = agent ? [anyTermClause(['agent.id'], agent)] : [];
   const response = await requestIndexer<SearchResponse>(alertsSearchPath(), {
     size: 0,
-    query: { bool: { filter: [{ range: { timestamp: { gte: prevStart, lte: end, format: 'strict_date_optional_time' } } }] } },
+    query: { bool: { filter: [{ range: { timestamp: { gte: prevStart, lte: end, format: 'strict_date_optional_time' } } }, ...onlyAgent] } },
     aggs: {
       current: {
         filter: { range: { timestamp: { gte: start, lte: end, format: 'strict_date_optional_time' } } },
@@ -238,6 +246,8 @@ export type NoiseCandidate = RuleStat & {
 
 export type NoiseReport = {
   window: RuleStats['window'];
+  /** Set when the report covers one agent instead of the whole estate. */
+  agent: { id: string; name: string | null } | null;
   total: number;
   candidates: NoiseCandidate[];
   /** Alerts removed if every non-critical candidate were suppressed. */
@@ -283,7 +293,7 @@ function score(rule: RuleStat) {
   return { points: Math.max(0, Math.min(100, points)), reasons };
 }
 
-function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Array<{ key: string; count: number }>, childId: number): NoiseSuggestion {
+function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Array<{ key: string; count: number }>, childId: number, agentName?: string | null): NoiseSuggestion {
   const label = cleanDescription(definition, rule.description);
   if (rule.level >= 12) {
     return {
@@ -312,6 +322,9 @@ function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Ar
     'Test with /var/ossec/bin/wazuh-logtest, then restart the manager.'
   ];
   if (rule.blockedShare < 0.999 && rule.blockedShare >= 0.95) notes.unshift('A few events of this rule were not blocked; they would be hidden too.');
+  // Scoping a child rule to one agent is not something Wazuh does cleanly, so say so rather than
+  // let the snippet look narrower than it is.
+  if (agentName && rule.agents > 1) notes.unshift(`This silences the rule for every agent, not just ${agentName}. It fired on ${rule.agents} agents in this window.`);
   if (definition?.custom) notes.unshift(`This is your custom rule (etc/rules/${definition.filename}). Lowering its level there is the cleaner fix.`);
   return {
     kind: 'child-rule',
@@ -332,8 +345,8 @@ function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Ar
 
 const NOISE_THRESHOLD = 40;
 
-export async function getNoiseReport(window: Partial<TimeWindow>): Promise<NoiseReport> {
-  const stats = await getRuleStats(window);
+export async function getNoiseReport(window: Partial<TimeWindow>, agent?: string | null): Promise<NoiseReport> {
+  const stats = await getRuleStats(window, agent);
   const scored = stats.rules
     .filter((rule) => rule.count >= 50)
     .map((rule) => ({ rule, ...score(rule) }))
@@ -348,7 +361,7 @@ export async function getNoiseReport(window: Partial<TimeWindow>): Promise<Noise
     syscheckIds.length
       ? requestIndexer<SearchResponse>(alertsSearchPath(), {
         size: 0,
-        query: { bool: { filter: [{ range: { timestamp: { gte: stats.window.start, lte: stats.window.end, format: 'strict_date_optional_time' } } }, { terms: { 'rule.id': syscheckIds } }] } },
+        query: { bool: { filter: [{ range: { timestamp: { gte: stats.window.start, lte: stats.window.end, format: 'strict_date_optional_time' } } }, { terms: { 'rule.id': syscheckIds } }, ...(agent ? [anyTermClause(['agent.id'], agent)] : [])] } },
         aggs: { rules: { terms: { field: 'rule.id', size: syscheckIds.length }, aggs: { paths: { terms: { field: 'syscheck.path', size: 5 } } } } }
       })
       : Promise.resolve(null)
@@ -357,6 +370,8 @@ export async function getNoiseReport(window: Partial<TimeWindow>): Promise<Noise
     ((pathResponse?.aggregations?.rules?.buckets ?? []) as Bucket[]).map((bucket) => [String(bucket.key), ((bucket.paths?.buckets ?? []) as Bucket[]).map((item) => ({ key: String(item.key), count: item.doc_count ?? 0 }))])
   );
 
+  // Only the name matters for the wording; a filtered view always has at least one bucket.
+  const agentName = agent ? (scored.find((item) => item.rule.topAgent)?.rule.topAgent?.name ?? `agent ${agent}`) : null;
   const candidates: NoiseCandidate[] = scored.map((item, index) => {
     const definition = definitions[item.rule.ruleId] ?? null;
     const topPaths = paths.get(item.rule.ruleId) ?? [];
@@ -367,12 +382,13 @@ export async function getNoiseReport(window: Partial<TimeWindow>): Promise<Noise
       custom: definition ? definition.custom : null,
       ruleFile: definition ? `${definition.relativeDirname}/${definition.filename}` : null,
       topPaths,
-      suggestion: suggest(item.rule, definition, topPaths, 119901 + index)
+      suggestion: suggest(item.rule, definition, topPaths, 119901 + index, agentName)
     };
   });
 
   return {
     window: stats.window,
+    agent: agent ? { id: agent, name: agentName } : null,
     total: stats.total,
     candidates,
     reducible: candidates.filter((item) => item.suggestion.kind !== 'investigate').reduce((sum, item) => sum + item.count, 0),

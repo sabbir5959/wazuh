@@ -33,6 +33,7 @@ import { useMe } from '@/components/auth/session-context';
 import { confirmDialog } from '@/components/soc/confirm-dialog';
 import { FreeSpaceDialog } from './free-space-dialog';
 import type { CheckStatus, HealthCheck, ManagementReport } from '@/lib/wazuh/management';
+import { HelpTip } from '@/components/soc/help-tip';
 
 /*
  * One page that answers the three questions an analyst asks when the dashboard goes quiet:
@@ -249,7 +250,6 @@ export function ManagementPage() {
     <PageFrame
       eyebrow="Administration"
       title="Wazuh Management"
-      description="Storage headroom, whether logs are still being written, and whether Discover can still find them — with the reason and the fix when one of them stops."
       actions={
         <div className="flex items-center gap-3">
           {report ? <span className="hidden text-xs text-slate-500 sm:inline">Checked {timeAgo(report.updatedAt)} · auto every 60s</span> : null}
@@ -531,7 +531,10 @@ export function ManagementPage() {
 
               {ingest?.daemons.length ? (
                 <div className="mt-4">
-                  <div className="text-xs uppercase tracking-wide text-slate-500">Manager daemons</div>
+                  <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-slate-500">
+                    Manager daemons
+                    <HelpTip text="Dimmed daemons are optional and off by default in Wazuh; red means a daemon that alerting depends on has stopped." />
+                  </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {ingest.daemons.map((daemon) => (
                       <span
@@ -549,7 +552,6 @@ export function ManagementPage() {
                       </span>
                     ))}
                   </div>
-                  <div className="mt-1.5 text-xs text-slate-500">Dimmed daemons are optional and off by default in Wazuh; red means a daemon alerting depends on has stopped.</div>
                   {daemonDown ? (
                     <button type="button" onClick={() => void restartManager()} disabled={!canFix || busyAction !== null} className="mt-2 inline-flex items-center gap-2 rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/[0.08] disabled:opacity-50">
                       {busyAction === 'restart-manager' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />}Restart manager
@@ -576,7 +578,10 @@ export function ManagementPage() {
                   </div>
                   {ingest.analysisd.queues.length ? (
                     <div className="mt-3 space-y-2">
-                      <div className="text-xs text-slate-500">Internal queues — at 100% the manager drops events instead of writing them.</div>
+                      <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                        Internal queues
+                        <HelpTip text="At 100% the manager drops events instead of writing them." />
+                      </div>
                       {ingest.analysisd.queues.slice(0, 6).map((queue) => (
                         <div key={queue.name} className="flex items-center gap-2 text-xs">
                           <span className="w-40 shrink-0 truncate text-slate-400">{queue.name}</span>
@@ -626,7 +631,7 @@ export function ManagementPage() {
           <div className="grid gap-5 xl:grid-cols-2">
             <TimeSeriesPanel
               title="Alerts indexed, last hour"
-              subtitle="One bar per minute. A flat line at zero while agents are active is the clearest sign log writing has stopped."
+              help="One bar per minute. A flat line at zero while agents are active is the clearest sign log writing has stopped."
               chart={perMinuteChart}
               kind="bar"
               field="ingest"
@@ -636,7 +641,7 @@ export function ManagementPage() {
             />
             <TimeSeriesPanel
               title="Alerts per day"
-              subtitle="Daily volume behind the storage estimate; a step change usually means a rule or an agent changed."
+              help="Daily volume behind the storage estimate; a step change usually means a rule or an agent changed."
               chart={perDayChart}
               kind="bar"
               field="ingest-day"
@@ -697,7 +702,7 @@ export function ManagementPage() {
           </div>
 
           {ingest?.errors.length ? (
-            <Panel title="Recent manager errors" subtitle="The newest error lines from /var/ossec/logs/ossec.log — usually the literal reason a daemon stopped writing.">
+            <Panel title="Recent manager errors" help="The newest error lines from /var/ossec/logs/ossec.log — usually the literal reason a daemon stopped writing.">
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[560px] text-sm">
                   <thead>

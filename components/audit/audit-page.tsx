@@ -8,6 +8,7 @@ import { TimeControls, usePageTime } from '@/components/soc/live-controls';
 import { useApi } from '@/components/soc/use-api';
 import { timeAgo } from '@/lib/wazuh/priority';
 import { CATEGORY_LABELS, OUTCOME_LABELS, type AuditEntry, type AuditOutcome, type AuditPageData } from '@/lib/wazuh/audit-types';
+import { HelpTip } from '@/components/soc/help-tip';
 
 // Who did what in the dashboard. Wazuh's own logs say what happened on the machines; this says what
 // the team did about it — and what someone was refused. Read-only on purpose: nothing in the UI can
@@ -85,7 +86,7 @@ export function AuditPage() {
     <PageFrame
       eyebrow="Administration"
       title="Audit Trail"
-      description="Every change made through this dashboard, and every request someone's role refused. Wazuh records what happened on the machines; this records what the team did about it — who closed an incident, who changed a role, who restarted the manager, who signed in and failed."
+      help="Wazuh records what happened on the machines; this records what the team did about it, and every request a role refused."
       actions={
         <div className="flex items-center gap-3">
           <TimeControls time={time} refreshing={loading} />
@@ -187,8 +188,11 @@ export function AuditPage() {
 
           <p className="flex items-start gap-2 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2.5 text-xs text-slate-500">
             <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-            <span>
-              This record is append-only and nothing in the dashboard can edit or delete a line — whole days expire after {fmt(page.retentionDays)} days (<span className="font-mono">AUDIT_RETENTION_DAYS</span>). It lives in the same data volume as the incidents, so anyone with shell access to the server can still reach the files; for an audit you have to defend, ship a copy off this machine. Passwords, webhook URLs and recipient addresses are never written here — only that they changed.
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              Append-only · whole days expire after {fmt(page.retentionDays)} days
+              <HelpTip
+                text={`Nothing in the dashboard can edit or delete a line; whole days expire after ${fmt(page.retentionDays)} days (AUDIT_RETENTION_DAYS). The record lives in the same data volume as the incidents, so anyone with shell access to the server can reach the files — for an audit you have to defend, ship a copy off this machine. Passwords, webhook URLs and recipient addresses are never written here, only that they changed.`}
+              />
             </span>
           </p>
         </div>

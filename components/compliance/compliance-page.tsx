@@ -12,6 +12,7 @@ import { LevelBadge } from '@/components/analysis/analysis-ui';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme';
 import { FRAMEWORKS, frameworkFor, hasTitle, type FrameworkKey } from '@/lib/wazuh/compliance-catalog';
 import type { ComplianceReport, RequirementRow } from '@/lib/wazuh/compliance';
+import { HelpTip } from '@/components/soc/help-tip';
 
 // What the period's alerts mean against a regulation. Everything here is evidence of monitoring —
 // "requirement 10.2.4 fired 812 times on these machines" — not a pass/fail audit verdict, and the
@@ -65,7 +66,7 @@ export function CompliancePage() {
     <PageFrame
       eyebrow="Compliance"
       title="Regulatory Compliance"
-      description="What this period's alerts show against a regulation. Wazuh tags each rule with the requirements it supports, so this is the monitoring evidence an auditor asks for — which controls produced events, on which machines, and what still needs a look."
+      help="Wazuh tags each rule with the requirements it supports, so this is the monitoring evidence an auditor asks for. Settings that are still wrong are on Configuration Assessment."
       actions={<TimeControls time={time} refreshing={loading} />}
     >
       <div className="flex flex-wrap gap-2" role="group" aria-label="Framework">
@@ -79,8 +80,9 @@ export function CompliancePage() {
             {item.label}<span className="ml-1.5 text-xs text-slate-500">{item.version}</span>
           </button>
         ))}
+        {/* What the chosen framework is: behind a "?" so the page starts with the data. */}
+        <HelpTip text={meta.blurb} className="ml-1" />
       </div>
-      <p className="-mt-2 text-sm text-slate-500">{meta.blurb}</p>
 
       {error || (data && data.status !== 'connected') ? <EmptyState title="Compliance data unavailable" description={error ?? data?.message ?? 'The Wazuh Indexer could not be reached.'} /> : null}
       {initialLoading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Reading the alerts…</div> : null}
@@ -120,8 +122,7 @@ export function CompliancePage() {
           </section>
 
           <section className={panel}>
-            <h2 className="text-base font-semibold text-white">Sections</h2>
-            <p className="mt-0.5 text-sm text-slate-500">Where the activity sits in the standard. An alert tagged with two requirements counts under both, so these add up to more than the alert total.</p>
+            <h2 className="flex items-center gap-2 text-base font-semibold text-white">Sections<HelpTip text="Where the activity sits in the standard. An alert tagged with two requirements counts under both, so these add up to more than the alert total." /></h2>
             <ul className="mt-4 space-y-3">
               {report.sections.map((section) => (
                 <li key={section.id}>
@@ -140,8 +141,7 @@ export function CompliancePage() {
           <section className={panel}>
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
               <div>
-                <h2 className="text-base font-semibold text-white">Requirements</h2>
-                <p className="mt-0.5 text-sm text-slate-500">Every requirement that produced an alert. Open one to read the events behind it.</p>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-white">Requirements<HelpTip text="Every requirement that produced an alert. Open one to read the events behind it." /></h2>
               </div>
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-500"><ScrollText className="h-3.5 w-3.5" />{report.requirementCount} with activity</span>
             </div>
@@ -185,8 +185,7 @@ export function CompliancePage() {
 
           <div className="grid gap-5 xl:grid-cols-2">
             <section className={panel}>
-              <h2 className="inline-flex items-center gap-2 text-base font-semibold text-white"><Server className="h-4 w-4 text-brand-300" />Machines under this framework</h2>
-              <p className="mt-0.5 text-sm text-slate-500">Where the tagged activity came from.</p>
+              <h2 className="inline-flex items-center gap-2 text-base font-semibold text-white"><Server className="h-4 w-4 text-brand-300" />Machines under this framework<HelpTip text="Where the tagged activity came from." /></h2>
               <ul className="mt-4 space-y-2.5">
                 {report.topAgents.map((agent) => (
                   <li key={agent.name}>
@@ -201,8 +200,7 @@ export function CompliancePage() {
             </section>
 
             <section className={panel}>
-              <h2 className="inline-flex items-center gap-2 text-base font-semibold text-white"><ShieldCheck className="h-4 w-4 text-brand-300" />Rules carrying the evidence</h2>
-              <p className="mt-0.5 text-sm text-slate-500">The detections doing the work for this framework.</p>
+              <h2 className="inline-flex items-center gap-2 text-base font-semibold text-white"><ShieldCheck className="h-4 w-4 text-brand-300" />Rules carrying the evidence<HelpTip text="The detections doing the work for this framework." /></h2>
               <ul className="mt-4 space-y-3">
                 {report.topRules.map((rule) => (
                   <li key={rule.ruleId} className="border-b border-white/5 pb-3 last:border-0 last:pb-0">

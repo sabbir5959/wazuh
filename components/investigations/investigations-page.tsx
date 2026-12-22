@@ -115,16 +115,16 @@ function EntityForm({ entity, onSubmit }: { entity: Entity | null; onSubmit: (en
   );
 }
 
-function LeadList({ title, subtitle, rows, type, onPick, extra }: {
+function LeadList({ title, help, rows, type, onPick, extra }: {
   title: string;
-  subtitle: string;
+  help: string;
   rows: CountRow[];
   type: EntityType;
   onPick: (entity: Entity) => void;
   extra?: (row: CountRow) => React.ReactNode;
 }) {
   return (
-    <Panel title={title} subtitle={subtitle}>
+    <Panel title={title} help={help}>
       {rows.length === 0 ? <NoResults height="h-[160px]" /> : (
         <ul className="space-y-1">
           {rows.map((row) => (
@@ -162,7 +162,7 @@ function Leads({ state, onPick }: { state: DiscoverState; onPick: (entity: Entit
         <div className={`grid gap-4 xl:grid-cols-3 ${loading ? 'opacity-70' : ''}`}>
           <LeadList
             title="Agents with severe alerts"
-            subtitle="level 8+ · critical count in red"
+            help="level 8+ · critical count in red"
             rows={leads.agents}
             type="agent"
             onPick={onPick}
@@ -171,8 +171,8 @@ function Leads({ state, onPick }: { state: DiscoverState; onPick: (entity: Entit
               return critical ? <span className="rounded-md border border-red-500/30 bg-red-500/10 px-1.5 text-sm tabular-nums text-red-300">{critical.toLocaleString()}</span> : null;
             }}
           />
-          <LeadList title="Source IPs in severe alerts" subtitle="source IP fields · level 8+" rows={leads.srcips} type="ip" onPick={onPick} />
-          <LeadList title="Users with auth failures" subtitle="authentication_failed groups" rows={leads.authFailureUsers} type="user" onPick={onPick} />
+          <LeadList title="Source IPs in severe alerts" help="source IP fields · level 8+" rows={leads.srcips} type="ip" onPick={onPick} />
+          <LeadList title="Users with auth failures" help="authentication_failed groups" rows={leads.authFailureUsers} type="user" onPick={onPick} />
         </div>
       )}
     </>
@@ -201,7 +201,7 @@ const RELATED: Array<{ key: keyof Investigation['related']; title: string; type:
 
 function RelatedEntities({ data, onPick }: { data: Investigation; onPick: (entity: Entity) => void }) {
   return (
-    <Panel title="Related entities" subtitle="Click to pivot the investigation">
+    <Panel title="Related entities" help="Click to pivot the investigation">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {RELATED.map((group) => {
           const items = data.related[group.key].filter((row) => !(group.type === data.entity.type && row.key === data.entity.value));
@@ -352,7 +352,7 @@ function InvestigationView({ state, entity, onPick }: { state: DiscoverState; en
       <RelatedEntities data={result} onPick={onPick} />
 
       <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-        <Panel title="Top rules triggered" subtitle="Click a rule to investigate it">
+        <Panel title="Top rules triggered" help="Click a rule to investigate it">
           {result.rules.length === 0 ? <NoResults height="h-[160px]" /> : (
             <ul className="space-y-1">
               {result.rules.map((rule) => (
@@ -368,7 +368,7 @@ function InvestigationView({ state, entity, onPick }: { state: DiscoverState; en
             </ul>
           )}
         </Panel>
-        <Panel title="MITRE ATT&CK" subtitle="Tactics and techniques seen for this entity">
+        <Panel title="MITRE ATT&CK" help="Tactics and techniques seen for this entity">
           {result.techniques.length === 0 && result.tactics.length === 0 ? <NoResults height="h-[160px]" /> : (
             <div className="space-y-3">
               {result.tactics.length ? (
@@ -430,7 +430,7 @@ export function InvestigationsPage() {
     <PageFrame
       eyebrow="Investigation"
       title="Investigations"
-      description="Pick an IP, agent, user, rule or file hash and see everything tied to it: severity, activity timeline, related entities, MITRE techniques and the raw events."
+      help="Pick an IP, agent, user, rule or file hash to see everything tied to it."
       actions={entity ? (
         <div className="flex items-center gap-2">
           <button type="button" onClick={copyLink} className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-200 hover:bg-white/[0.06]">

@@ -1,5 +1,5 @@
-import { readStore as readNotificationStore } from './notification-settings';
-import { mentionPayload, postDiscord, type DiscordResult } from './notifier';
+import { discordDelivery } from './notification-settings';
+import { mentionPayload, postDiscord, type DiscordResult } from './integration-senders';
 import type { ArchiveRecord } from './report-archive';
 import { appendRun, currentSlot, periodMs, readPlatformStore, withPlatformStore, type PlatformSettings } from './platform-settings';
 import { getReport, type Report } from './report';
@@ -60,15 +60,15 @@ export function summaryEmbed(report: Report, settings: PlatformSettings, title: 
 }
 
 async function deliver(start: string, end: string, kind: 'scheduled' | 'manual', title: string): Promise<DiscordResult> {
-  const [{ settings: notify }, { settings }] = await Promise.all([readNotificationStore(), readPlatformStore()]);
+  const [notify, { settings }] = await Promise.all([discordDelivery(), readPlatformStore()]);
   const period = periodLabel(start, end, settings.timezone);
   let result: DiscordResult;
-  if (!notify.discord.webhookUrl) {
+  if (!notify.webhookUrl) {
     result = { ok: false, error: 'No Discord webhook is set up. Add one on the Notifications page.' };
   } else {
     try {
       const report = await getReport({ start, end });
-      result = await postDiscord(notify.discord.webhookUrl, { embeds: [summaryEmbed(report, settings, title)] });
+      result = await postDiscord(notify.webhookUrl, { embeds: [summaryEmbed(report, settings, title)] });
     } catch (error) {
       console.error('Report delivery failed', error);
       result = { ok: false, error: 'The report could not be built' };
@@ -141,13 +141,13 @@ function escalationEmbeds(record: ArchiveRecord & { kind: 'escalation' }, settin
 
 /** Posts a saved report (daily summary or escalation) to the Discord channel. */
 export async function sendArchivedToDiscord(record: ArchiveRecord): Promise<DiscordResult> {
-  const [{ settings: notify }, { settings }] = await Promise.all([readNotificationStore(), readPlatformStore()]);
-  if (!notify.discord.webhookUrl) return { ok: false, error: 'No Discord webhook is set up. Add one on the Notifications page.' };
+  const [notify, { settings }] = await Promise.all([discordDelivery(), readPlatformStore()]);
+  if (!notify.webhookUrl) return { ok: false, error: 'No Discord webhook is set up. Add one on the Notifications page.' };
   if (record.kind === 'escalation') {
     // Escalations are meant to be seen, so they use the mention set on the Notifications page.
-    return postDiscord(notify.discord.webhookUrl, { ...mentionPayload(notify.discord.mention), embeds: escalationEmbeds(record, settings) });
+    return postDiscord(notify.webhookUrl, { ...mentionPayload(notify.mention), embeds: escalationEmbeds(record, settings) });
   }
   const embed = summaryEmbed(record.report, settings, record.title);
   if (settings.dashboardUrl) embed.url = `${settings.dashboardUrl}/reports/archive/${record.id}`;
-  return postDiscord(notify.discord.webhookUrl, { embeds: [embed] });
+  return postDiscord(notify.webhookUrl, { embeds: [embed] });
 }

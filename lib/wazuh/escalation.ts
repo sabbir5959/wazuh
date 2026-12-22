@@ -2,7 +2,7 @@ import { mapAlertDocument } from './alert-transform';
 import { requestIndexer } from './indexer-client';
 import { listIncidents } from './incident-store';
 import { isClosedStatus } from './incident-types';
-import { SOURCE_IP_FIELDS } from './query-builder';
+import { SOURCE_IP_FIELDS, USER_FIELDS } from './query-builder';
 
 import { alertsSearchPath } from './indices';
 // Critical-activity report for escalating to a senior analyst / manager. Groups the high-level
@@ -16,7 +16,6 @@ export const ESCALATION_LEVELS = [10, 12, 14, 15] as const;
 export const ESCALATION_PRIORITIES = ['P1', 'P2', 'P3'] as const;
 export type EscalationPriority = (typeof ESCALATION_PRIORITIES)[number];
 
-const USER_FIELDS = ['data.srcuser', 'data.dstuser', 'data.win.eventdata.targetUserName', 'data.win.eventdata.subjectUserName'];
 const MAX_GROUPS = 25;
 const MAX_EVENTS = 200;
 

@@ -23,7 +23,21 @@ export type ReportSchedule = {
 
 export const RETENTION_OPTIONS = [30, 90, 180, 365] as const;
 
-export type DailyArchive = { enabled: boolean; retentionDays: number };
+export type DailyArchive = {
+  enabled: boolean;
+  retentionDays: number;
+  /**
+   * The slice of each day a report covers, as local hours in the platform timezone. Equal values
+   * mean the whole 24 h day (the original behaviour); 9 and 18 mean office hours, 09:00 → 18:00.
+   * The report for a day is written just after its end hour, so an office-hours report lands in
+   * the evening rather than after midnight.
+   */
+  dayStart: number;
+  dayEnd: number;
+};
+
+/** True when a report covers the whole 24 h day rather than a slice of it. */
+export const coversWholeDay = (archive: Pick<DailyArchive, 'dayStart' | 'dayEnd'>) => archive.dayStart === archive.dayEnd;
 
 export const DEFAULT_WEBMAIL_URL = 'https://rmail.colocity.host/modern/email/Inbox';
 
@@ -32,8 +46,14 @@ export type EmailSettings = {
   /** Default recipients (seniors) filled in when emailing a report. */
   to: string[];
   cc: string[];
-  /** Email the automatic daily report (PDF) to `to` / `cc` as soon as it is saved. */
+  /** Email the automatic daily report (PDF) to `to` / `cc`. */
   dailyEnabled: boolean;
+  /**
+   * When that email goes out. `null` means as soon as the report is written (the end of the
+   * working day plus a few minutes); a number is a local hour, for sending the newest report that
+   * has not gone out yet at a fixed time, such as 09:00 the next morning.
+   */
+  sendHour: number | null;
   /** Team webmail, opened from the dashboard when SMTP is not set up. */
   webmailUrl: string;
 };
@@ -53,10 +73,16 @@ export type PlatformSettings = {
 
 export type ReportRun = { at: string; ok: boolean; kind: 'scheduled' | 'manual'; period: string; error?: string };
 
+/** How the last automatic daily report email went, so a silent failure is visible in the UI. */
+export type DailyEmailRun = { at: string; ok: boolean; to: string[]; error?: string };
+
 export type PlatformState = {
   /** Start time of the last schedule slot that was handled, so each slot is sent once. */
   lastSlot: string | null;
   runs: ReportRun[];
+  lastDailyEmail?: DailyEmailRun | null;
+  /** Start of the last send-at-a-fixed-time slot handled, so one slot sends once. */
+  lastDailyEmailSlot?: string | null;
 };
 
 type StoreFile = { settings: PlatformSettings; state: PlatformState };
@@ -69,12 +95,12 @@ const DEFAULTS: StoreFile = {
     timezone: 'Asia/Dhaka',
     dashboardUrl: '',
     reportSchedule: { enabled: false, frequency: 'daily', hour: 9, weekday: 0 },
-    dailyArchive: { enabled: true, retentionDays: 90 },
-    email: { to: [], cc: [], dailyEnabled: false, webmailUrl: DEFAULT_WEBMAIL_URL },
+    dailyArchive: { enabled: true, retentionDays: 90, dayStart: 0, dayEnd: 0 },
+    email: { to: [], cc: [], dailyEnabled: false, sendHour: null, webmailUrl: DEFAULT_WEBMAIL_URL },
     updatedAt: null,
     updatedBy: null
   },
-  state: { lastSlot: null, runs: [] }
+  state: { lastSlot: null, runs: [], lastDailyEmail: null, lastDailyEmailSlot: null }
 };
 
 function dataDir() {
@@ -209,11 +235,24 @@ export async function saveDailyArchive(body: unknown) {
   const input = asObject(body);
   const retentionDays = Number(input.retentionDays);
   if (!RETENTION_OPTIONS.includes(retentionDays as (typeof RETENTION_OPTIONS)[number])) throw new PlatformSettingsError(`Keep reports for ${RETENTION_OPTIONS.join(', ')} days`);
+  const hour = (value: unknown, label: string) => {
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 23) throw new PlatformSettingsError(`${label} must be an hour from 0 to 23`);
+    return parsed;
+  };
+  // Absent in an older stored file and in a form that does not offer the choice: keep the whole day.
+  const dayStart = input.dayStart == null ? 0 : hour(input.dayStart, 'Start of the day');
+  const dayEnd = input.dayEnd == null ? 0 : hour(input.dayEnd, 'End of the day');
   const by = await currentActor();
   return withPlatformStore((store) => {
-    store.settings = { ...store.settings, dailyArchive: { enabled: Boolean(input.enabled), retentionDays }, updatedAt: new Date().toISOString(), updatedBy: by };
+    store.settings = { ...store.settings, dailyArchive: { enabled: Boolean(input.enabled), retentionDays, dayStart, dayEnd }, updatedAt: new Date().toISOString(), updatedBy: by };
     return store.settings.dailyArchive;
   });
+}
+
+/** Records how the automatic daily email went; shown on Report Settings so a failure is not silent. */
+export async function recordDailyEmail(run: DailyEmailRun) {
+  await withPlatformStore((store) => { store.state.lastDailyEmail = run; });
 }
 
 export async function saveEmailSettings(body: unknown) {
@@ -223,6 +262,13 @@ export async function saveEmailSettings(body: unknown) {
   const cc = parseAddresses(input.cc, 'CC', error);
   const dailyEnabled = Boolean(input.dailyEnabled);
   if (dailyEnabled && !to.length) throw error('Add at least one recipient to email the daily report');
+  // null / absent: send as soon as the report is written. A number: send at that local hour.
+  let sendHour: number | null = null;
+  if (input.sendHour != null && input.sendHour !== '') {
+    const parsed = Number(input.sendHour);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 23) throw error('Send time must be an hour from 0 to 23');
+    sendHour = parsed;
+  }
   let webmailUrl = DEFAULT_WEBMAIL_URL;
   if (typeof input.webmailUrl === 'string' && input.webmailUrl.trim()) {
     try {
@@ -235,7 +281,9 @@ export async function saveEmailSettings(body: unknown) {
   }
   const by = await currentActor();
   return withPlatformStore((store) => {
-    store.settings = { ...store.settings, email: { to, cc, dailyEnabled, webmailUrl }, updatedAt: new Date().toISOString(), updatedBy: by };
+    store.settings = { ...store.settings, email: { to, cc, dailyEnabled, sendHour, webmailUrl }, updatedAt: new Date().toISOString(), updatedBy: by };
+    // A new or changed send time should not fire for a slot that has already gone by today.
+    store.state.lastDailyEmailSlot = sendHour == null ? null : currentSlot({ enabled: true, frequency: 'daily', hour: sendHour, weekday: 0 }, store.settings.timezone)?.toISOString() ?? null;
     return store.settings.email;
   });
 }

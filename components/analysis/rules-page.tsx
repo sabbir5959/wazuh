@@ -13,6 +13,7 @@ import { CHART_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme';
 import { timeAgo } from '@/lib/wazuh/priority';
 import type { RuleDetail, RuleStat, RuleStats } from '@/lib/wazuh/rule-analytics';
 import { LevelBadge, PANEL, Sparkline, fmt, pct } from './analysis-ui';
+import { HelpTip } from '@/components/soc/help-tip';
 
 type StatsPayload = { status: 'connected' | 'demo' | 'error'; message?: string; updatedAt: string; stats: RuleStats | null };
 type DetailPayload = { status: 'connected' | 'error'; message?: string; detail: RuleDetail };
@@ -177,7 +178,7 @@ export function RulesPage() {
     <PageFrame
       eyebrow="Analysis"
       title="Rules"
-      description="Every Wazuh rule that fired in the selected time range, compared with the period right before it. Click a rule for its definition, sources and raw logs."
+      help="Every rule that fired in the selected range, next to the same rule in the period right before it."
       actions={<div className="flex flex-col items-start gap-2 xl:items-end"><TimeControls time={time} refreshing={loading} /><div className="text-sm text-slate-500">Updated {data?.updatedAt ? new Date(data.updatedAt).toLocaleTimeString() : '—'}</div></div>}
     >
       {error || (data && data.status !== 'connected') ? <EmptyState title="Rule statistics unavailable" description={error ?? data?.message ?? 'The Wazuh Indexer could not be reached.'} /> : null}
@@ -256,8 +257,7 @@ export function RulesPage() {
 
           {stats.silentRules.length ? (
             <div className={PANEL}>
-              <h2 className="flex items-center gap-2 text-base font-semibold text-white"><BellOff className="h-4 w-4 text-slate-400" />Stopped firing</h2>
-              <p className="mt-0.5 text-xs text-slate-500">Rules that fired in the previous period but not in this one. A log source may have gone quiet.</p>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-white"><BellOff className="h-4 w-4 text-slate-400" />Stopped firing<HelpTip text="Rules that fired in the previous period but not in this one. A log source may have gone quiet." /></h2>
               <ul className="mt-3 divide-y divide-white/[0.06] text-sm">
                 {stats.silentRules.map((rule) => (
                   <li key={rule.ruleId} className="flex justify-between gap-3 py-2">

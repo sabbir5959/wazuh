@@ -14,7 +14,8 @@ export type WazuhHttpResponse = {
   json<T>(): T;
 };
 
-function requestRaw(url: string, options: RequestOptions = {}): Promise<WazuhHttpResponse> {
+/** The response without parsing it, for endpoints that answer with XML or plain text. */
+export function requestRaw(url: string, options: RequestOptions = {}): Promise<WazuhHttpResponse> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const req = httpsRequest(

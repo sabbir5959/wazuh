@@ -3,6 +3,7 @@
 import { BarChart3 } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, OTHER_SERIES_COLOR } from '@/lib/chart-theme';
+import { HelpTip } from '@/components/soc/help-tip';
 
 // Shared dashboard building blocks: panels, legends, donuts and time-series charts.
 
@@ -54,11 +55,14 @@ export function compactNumber(value: number) {
   return value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : value >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value);
 }
 
-export function Panel({ title, subtitle, children, className = '' }: { title: string; subtitle?: string; children: React.ReactNode; className?: string }) {
+export function Panel({ title, subtitle, help, children, className = '' }: { title: string; subtitle?: string; /** An explanation of the panel; it sits behind a "?" so the heading stays short. */ help?: string; children: React.ReactNode; className?: string }) {
   return (
     <section className={`${PANEL} flex flex-col ${className}`}>
       <div className="mb-3">
-        <h3 className="text-base font-semibold text-white">{title}</h3>
+        <div className="flex items-center gap-2">
+          <h3 className="text-base font-semibold text-white">{title}</h3>
+          {help ? <HelpTip text={help} /> : null}
+        </div>
         {subtitle ? <p className="text-sm text-slate-500">{subtitle}</p> : null}
       </div>
       <div className="min-h-0 flex-1">{children}</div>
@@ -104,9 +108,10 @@ export function Legend({ items, colors, onSelect, field }: { items: CountRow[]; 
 const AXIS = { tick: { fill: CHART_COLORS.axis, fontSize: 12 }, tickLine: false, axisLine: false } as const;
 
 /** Stacked bars, stacked areas or lines over time, with a clickable legend that adds a filter. */
-export function TimeSeriesPanel({ title, subtitle, chart, kind, field, palette, colors: colorOverride, onSelect, tickFormatter, height = 280 }: {
+export function TimeSeriesPanel({ title, subtitle, help, chart, kind, field, palette, colors: colorOverride, onSelect, tickFormatter, height = 280 }: {
   title: string;
   subtitle?: string;
+  help?: string;
   chart: SeriesChart;
   kind: 'bar' | 'line' | 'area';
   field: string;
@@ -129,7 +134,7 @@ export function TimeSeriesPanel({ title, subtitle, chart, kind, field, palette, 
   ];
 
   return (
-    <Panel title={title} subtitle={subtitle}>
+    <Panel title={title} subtitle={subtitle} help={help}>
       {folded.series.length === 0 ? <div style={{ height }}><NoResults height="h-full" /></div> : (
         <div className="flex flex-col gap-3 md:flex-row">
           <div className="w-full min-w-0 md:flex-1" style={{ height }}>
@@ -165,9 +170,10 @@ export function TimeSeriesPanel({ title, subtitle, chart, kind, field, palette, 
   );
 }
 
-export function DonutPanel({ title, subtitle, rows, field, palette, colors: colorOverride, onSelect, layout = 'stacked', colorBy = 'entity' }: {
+export function DonutPanel({ title, subtitle, help, rows, field, palette, colors: colorOverride, onSelect, layout = 'stacked', colorBy = 'entity' }: {
   title: string;
   subtitle?: string;
+  help?: string;
   rows: CountRow[];
   field: string;
   palette: string[];
@@ -185,7 +191,7 @@ export function DonutPanel({ title, subtitle, rows, field, palette, colors: colo
     : colorMap(folded.map((row) => row.key), palette));
 
   return (
-    <Panel title={title} subtitle={subtitle ?? field}>
+    <Panel title={title} subtitle={subtitle ?? field} help={help}>
       {folded.length === 0 ? <NoResults /> : (
         <div className={`flex gap-3 ${layout === 'side' ? 'flex-col items-center sm:flex-row' : 'flex-col'}`}>
           <div className={layout === 'side' ? 'h-[220px] w-full sm:w-1/2' : 'h-[180px]'}>

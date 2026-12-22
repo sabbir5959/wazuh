@@ -10,7 +10,8 @@ import { MeProvider, useMe } from '@/components/auth/session-context';
 import { UserMenu } from '@/components/auth/user-menu';
 import { HealthPill } from '@/components/management/health-pill';
 import { NotificationBell } from '@/components/inbox/notification-bell';
-import { SOC_NAV_GROUPS, SOC_FLAT_NAV } from './navigation';
+import { SOC_NAV_GROUPS } from './navigation';
+import { Breadcrumbs, CrumbProvider } from './breadcrumbs';
 
 // Pages shown on their own, without the header and sidebar.
 const BARE_PAGES = ['/login', '/account/password'];
@@ -32,7 +33,7 @@ export function SocShell({ children }: { children: React.ReactNode }) {
   const bare = BARE_PAGES.includes(pathname);
   return (
     <MeProvider enabled={pathname !== '/login'}>
-      {bare ? children : <Shell pathname={pathname}>{children}</Shell>}
+      {bare ? children : <CrumbProvider><Shell pathname={pathname}>{children}</Shell></CrumbProvider>}
     </MeProvider>
   );
 }
@@ -88,8 +89,6 @@ function Shell({ pathname, children }: { pathname: string; children: React.React
       // Do not let storage restrictions prevent the selected theme from applying.
     }
   }, [theme]);
-
-  const activeItem = useMemo(() => SOC_FLAT_NAV.find((item) => isActivePath(pathname, item.href, item.exact)), [pathname]);
 
   const toggleGroup = (label: string) => {
     setCollapsedGroups((current) => ({ ...current, [label]: !current[label] }));
@@ -188,13 +187,16 @@ function Shell({ pathname, children }: { pathname: string; children: React.React
           {PAYNEXT_BRAND.platformName}
         </Link>
         <div className="hidden min-w-0 border-l border-white/10 pl-3 sm:block">
-          <div className="truncate text-sm text-slate-400">{activeItem?.label ?? PAYNEXT_BRAND.platformSubtitle}</div>
+          {/* The trail replaces the old single page name: every step of it is a way back. */}
+          <Breadcrumbs />
         </div>
         <div className="ml-auto flex items-center gap-2 text-sm text-slate-400">
           <span className="hidden items-center gap-1.5 rounded border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-sky-300 xl:inline-flex">Production / SOC Environment</span>
-          <HealthPill linked={Boolean(me && can(me.permissions, 'management', 'view'))} />
-          {/* Only once the session is known, so the bell never polls on the sign-in bounce. */}
-          {me ? <NotificationBell /> : null}
+          {/* Only for roles that can open /management, where the warning can actually be followed up. */}
+          {me && can(me.permissions, 'management', 'view') ? <HealthPill /> : null}
+          {/* Only once the session is known, so the bell never polls on the sign-in bounce — and
+              only for roles that can be given an incident, since nothing else reaches the bell. */}
+          {me && can(me.permissions, 'incidents', 'view') ? <NotificationBell /> : null}
           {renderThemeToggle()}
           <UserMenu />
         </div>

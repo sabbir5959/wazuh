@@ -12,6 +12,7 @@ import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import { EmptyState } from '@/components/soc/empty-state';
 import type { AlertRow } from '@/lib/wazuh/types';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, OTHER_SERIES_COLOR, seriesPalette, useThemeMode } from '@/lib/chart-theme';
+import { HelpTip } from '@/components/soc/help-tip';
 
 type FimAction = 'added' | 'modified' | 'deleted';
 
@@ -68,11 +69,14 @@ function getFimFields(row: AlertRow) {
   };
 }
 
-function Panel({ title, subtitle, children, className = '' }: { title: string; subtitle?: string; children: React.ReactNode; className?: string }) {
+function Panel({ title, subtitle, help, children, className = '' }: { title: string; subtitle?: string; help?: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={`rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel ${className}`}>
       <div className="mb-4">
-        <h2 className="text-base font-semibold text-white">{title}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold text-white">{title}</h2>
+          {help ? <HelpTip text={help} /> : null}
+        </div>
         {subtitle ? <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p> : null}
       </div>
       {children}
@@ -83,9 +87,9 @@ function Panel({ title, subtitle, children, className = '' }: { title: string; s
 type Slice = { key: string; label: string; value: number; color: string; onClick?: () => void };
 
 // Donut with a full legend (label, count, share) so identity never depends on color alone.
-function DonutPanel({ title, subtitle, slices, total }: { title: string; subtitle?: string; slices: Slice[]; total: number }) {
+function DonutPanel({ title, subtitle, help, slices, total }: { title: string; subtitle?: string; help?: string; slices: Slice[]; total: number }) {
   return (
-    <Panel title={title} subtitle={subtitle}>
+    <Panel title={title} subtitle={subtitle} help={help}>
       <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
         <div className="relative h-[180px] w-[180px] shrink-0">
           <ResponsiveContainer width="100%" height="100%">
@@ -214,7 +218,6 @@ export function FimDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
     <PageFrame
       eyebrow="Security Detection"
       title={eventsOnly ? 'FIM Events' : 'File Integrity Monitoring'}
-      description="Files added, modified and deleted on monitored paths, reported by Wazuh syscheck."
       actions={<div className="flex flex-col items-start gap-2 xl:items-end"><TimeControls time={time} refreshing={loading} /><div className="text-sm text-slate-500">Updated {state?.updatedAt ? new Date(state.updatedAt).toLocaleTimeString() : '—'}</div></div>}
     >
       <FilterBar fields={fields as never} />
@@ -262,7 +265,7 @@ export function FimDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
               </Panel>
 
               <section className="grid gap-5 xl:grid-cols-[1fr_1.6fr]">
-                <DonutPanel title="Top 5 agents" subtitle="Click an agent to filter" slices={agentSlices} total={summary.total} />
+                <DonutPanel title="Top 5 agents" help="Click an agent to filter" slices={agentSlices} total={summary.total} />
                 <Panel title="Events summary" subtitle={`All FIM alerts per ${summary.intervalLabel ?? 'interval'}`}>
                   <div className="h-[200px]">
                     <ResponsiveContainer width="100%" height="100%">
@@ -279,9 +282,9 @@ export function FimDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
               </section>
 
               <section className="grid gap-5 xl:grid-cols-3">
-                <DonutPanel title="Rule distribution" subtitle="Click a rule to filter" slices={ruleSlices} total={summary.total} />
-                <DonutPanel title="Actions" subtitle="Click an action to filter" slices={actionSlices} total={summary.total} />
-                <Panel title="Top users" subtitle="File owner after the change, per agent">
+                <DonutPanel title="Rule distribution" help="Click a rule to filter" slices={ruleSlices} total={summary.total} />
+                <DonutPanel title="Actions" help="Click an action to filter" slices={actionSlices} total={summary.total} />
+                <Panel title="Top users" help="File owner after the change, per agent">
                   <table className="w-full text-sm">
                     <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
                       <tr><th className="pb-2 pr-3">User</th><th className="pb-2 pr-3">Agent ID</th><th className="pb-2 pr-3">Agent name</th><th className="pb-2 text-right">Count</th></tr>
@@ -300,7 +303,7 @@ export function FimDashboard({ eventsOnly = false }: { eventsOnly?: boolean }) {
                 </Panel>
               </section>
 
-              <Panel title="Most changed files" subtitle="Paths with the most FIM events. Click a path to see its history.">
+              <Panel title="Most changed files" help="Paths with the most FIM events. Click a path to see its history.">
                 <div className="overflow-auto">
                   <table className="min-w-full text-sm">
                     <thead className="text-left text-xs uppercase tracking-wide text-slate-500">

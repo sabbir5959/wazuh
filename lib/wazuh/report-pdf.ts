@@ -5,6 +5,7 @@ import type { EscalationData, EscalationNote } from './escalation';
 import { evidenceSubtitle, groupEvents } from './escalation-events';
 import type { ArchiveRecord } from './report-archive';
 import type { Report } from './report';
+import { sectionHasContent, skippedSections } from './report-sections';
 
 // Real PDF export of a saved report, built on the server with pdfmake (text stays selectable and
 // searchable). Mirrors the HTML export in report-export.ts. No network or disk access is allowed
@@ -65,6 +66,8 @@ function dateFormat(timezone: string) {
 const heading = (text: string, sub?: string): Node[] => [{ text, style: 'h2', headlineLevel: 1, margin: [0, 14, 0, sub ? 1 : 6] }, ...(sub ? [{ text: sub, style: 'sub', margin: [0, 0, 0, 6] }] : [])];
 const levelChip = (level: number): Node => ({ text: ` L${level} `, color: '#ffffff', background: SEV_COLOR[levelSeverity(level)], bold: true, fontSize: 8 });
 const sevText = (key: string): Node => ({ text: cap(key), color: SEV_COLOR[key] ?? MUTED, bold: true });
+const nameList = (items: Array<{ name?: string; ip?: string; count: number }> | undefined) =>
+  (items?.length ? items.map((item) => `${item.name ?? item.ip} (${fmt(item.count)})`).join(', ') : '\u2014');
 
 function stats(items: Array<[string, string, string?]>): Node {
   const cells = items.map(([label, value, hint]) => ({
@@ -166,6 +169,8 @@ function reportContent(record: ArchiveRecord & { report: Report }, org: Org): No
   const report = record.report;
   const when = dateFormat(org.timezone);
   const alerts = report.alerts.ok ? report.alerts.data : null;
+  // A section with nothing in it is left out rather than printed as a row of zeros.
+  const keep = (name: Parameters<typeof sectionHasContent>[1]) => sectionHasContent(report, name);
   const out: Node[] = header(org, record.kind === 'daily' ? 'Daily report' : 'SOC report', record.title, [
     ['Period', `${when(record.window.start)} – ${when(record.window.end)}`],
     ['Timezone', org.timezone],
@@ -190,20 +195,38 @@ function reportContent(record: ArchiveRecord & { report: Report }, org: Org): No
     out.push(timelineChart(alerts));
     out.push(table(['Severity', ['This period', 'right'], ['Share', 'right'], ['Previous', 'right']], SEVERITIES.map((key) => [sevText(key), fmt(alerts.severity[key]), pct(alerts.severity[key], alerts.total), fmt(alerts.prevSeverity[key])])));
 
-    out.push(heading('Critical rules', 'Every rule at level 12+ that fired in this period.'));
-    out.push(table(['Rule', 'Agents', 'Last seen', ['Alerts', 'right']], alerts.criticalRules.map((rule) => [ruleCell(rule.description, `rule ${rule.ruleId} · level ${rule.level}`), rule.agents.join(', '), when(rule.lastSeen), fmt(rule.count)]), ['*', 110, 80, 45], 'No critical alerts in this period.'));
+    // One block per critical rule rather than a four-column table: a senior has to be able to see
+    // what happened without opening the dashboard, so the log line and the context come with it.
+    out.push(heading('Critical rules', 'Every rule at level 12+ that fired, with who, where and when. The log line is the most recent example.'));
+    if (!alerts.criticalRules.length) out.push({ text: 'No critical alerts in this period.', style: 'muted' });
+    for (const rule of alerts.criticalRules) {
+      const sample = rule.sampleLog ?? '';
+      const rows: Node[][] = [
+        [{ text: 'Alerts', style: 'muted' }, `${fmt(rule.count)}${rule.firstSeen ? ` · first ${when(rule.firstSeen)}` : ''} · last ${when(rule.lastSeen)}`],
+        [{ text: 'Agents', style: 'muted' }, rule.agents.join(', ') || '—']
+      ];
+      if (rule.sourceIps?.length) rows.push([{ text: 'Source IPs', style: 'muted' }, nameList(rule.sourceIps)]);
+      if (rule.users?.length) rows.push([{ text: 'Users', style: 'muted' }, nameList(rule.users)]);
+      if (rule.mitre?.length) rows.push([{ text: 'MITRE ATT&CK', style: 'muted' }, rule.mitre.join(', ')]);
+      if (rule.ruleGroups?.length) rows.push([{ text: 'Rule groups', style: 'muted' }, rule.ruleGroups.join(', ')]);
+      out.push({
+        unbreakable: sample.length < 900,
+        stack: [
+          { text: [levelChip(rule.level), { text: `  ${rule.description}`, bold: true }, { text: `   rule ${rule.ruleId}`, style: 'mono' }], margin: [0, 8, 0, 3] },
+          { table: { widths: [80, '*'], body: rows }, layout: { hLineWidth: () => 0.4, vLineWidth: () => 0, hLineColor: () => '#eef2f6', paddingTop: () => 2, paddingBottom: () => 2 }, fontSize: 8.5 },
+          ...(sample ? [{ table: { widths: ['*'], body: [[{ text: wrap(sample), style: 'log', margin: [4, 3, 4, 3] }]] }, layout: { hLineColor: () => BORDER, vLineColor: () => BORDER, hLineWidth: () => 0.5, vLineWidth: () => 0.5, fillColor: () => '#f8fafc' }, margin: [0, 4, 0, 0] }] : [])
+        ]
+      });
+    }
 
     out.push(heading('Top rules', 'Rules that produced the most alerts.'));
     out.push(table(['Rule', 'Level', ['Agents', 'right'], ['Alerts', 'right'], ['Share', 'right']], alerts.topRules.map((rule) => [ruleCell(rule.description, `rule ${rule.ruleId}`), levelChip(rule.level), fmt(rule.agents), fmt(rule.count), pct(rule.count, alerts.total)])));
 
-    out.push({
-      columns: [
-        { width: '*', stack: [...heading('Busiest agents'), table(['Agent', ['Critical', 'right'], ['High', 'right'], ['Alerts', 'right']], alerts.topAgents.map((item) => [item.agent, fmt(item.critical), fmt(item.high), fmt(item.count)]))] },
-        { width: '*', stack: [...heading('Top source IPs'), table(['Source IP', 'Max', ['Blocked', 'right'], ['Alerts', 'right']], alerts.topSources.map((item) => [item.ip, levelChip(item.maxLevel), pct(item.blocked, item.count), fmt(item.count)]))] }
-      ],
-      columnGap: 16
-    });
-    if (alerts.tactics.length || alerts.techniques.length) {
+    const agentsColumn = { width: '*', stack: [...heading('Busiest agents'), table(['Agent', ['Critical', 'right'], ['High', 'right'], ['Alerts', 'right']], alerts.topAgents.map((item) => [item.agent, fmt(item.critical), fmt(item.high), fmt(item.count)]))] };
+    out.push(keep('sources')
+      ? { columns: [agentsColumn, { width: '*', stack: [...heading('Top source IPs'), table(['Source IP', 'Max', ['Blocked', 'right'], ['Alerts', 'right']], alerts.topSources.map((item) => [item.ip, levelChip(item.maxLevel), pct(item.blocked, item.count), fmt(item.count)]))] }], columnGap: 16 }
+      : { stack: agentsColumn.stack });
+    if (keep('mitre')) {
       out.push({
         columns: [
           { width: '*', stack: [...heading('MITRE ATT&CK tactics'), table(['Tactic', ['Alerts', 'right']], alerts.tactics.map((item) => [item.name, fmt(item.count)]))] },
@@ -216,7 +239,7 @@ function reportContent(record: ArchiveRecord & { report: Report }, org: Org): No
     out.push(heading('Alerts'), { text: report.alerts.ok ? '' : report.alerts.error, style: 'muted' });
   }
 
-  if (report.incidents.ok) {
+  if (keep('incidents') && report.incidents.ok) {
     const inc = report.incidents.data;
     out.push(heading('Incidents', 'Opened and closed in this period; the open list is as of report time.'));
     out.push(stats([['Opened', fmt(inc.created)], ['Closed', fmt(inc.closed)], ['Open', fmt(inc.openNow)], ['Mean time to ack', inc.meanTimeToAckHours == null ? '—' : `${inc.meanTimeToAckHours} h`], ['Mean time to close', inc.meanTimeToCloseHours == null ? '—' : `${inc.meanTimeToCloseHours} h`]]));
@@ -228,16 +251,25 @@ function reportContent(record: ArchiveRecord & { report: Report }, org: Org): No
     out.push(stats([['Active', `${agents.active} / ${agents.total}`], ['Disconnected', fmt(agents.disconnected)], ['Never connected', fmt(agents.neverConnected)]]));
     if (agents.disconnectedNames.length) out.push({ text: `Disconnected: ${agents.disconnectedNames.join(', ')}`, style: 'muted', margin: [0, 4, 0, 0] });
   }
-  if (report.vulnerabilities.ok) {
+  if (keep('vulnerabilities') && report.vulnerabilities.ok) {
     const vulns = report.vulnerabilities.data;
     out.push(heading('Vulnerabilities', 'Inventory from the last Wazuh scan.'));
     out.push(stats([...SEVERITIES.map((key) => [cap(key), fmt(vulns.severity[key] ?? 0)] as [string, string]), ['Affected agents', fmt(vulns.affectedAgents)]]));
     out.push(table(['CVE', 'Severity', ['CVSS', 'right'], 'Package', ['Agents', 'right']], vulns.topCves.map((item) => [item.cve, item.severity, item.cvss == null ? '—' : item.cvss.toFixed(1), item.package, fmt(item.affectedAgents)])));
   }
-  if (alerts?.fim.total) {
+  if (keep('fim') && alerts?.fim.total) {
     out.push(heading('File integrity monitoring', `${fmt(alerts.fim.total)} file events.`));
     out.push({ columns: [{ width: '*', stack: [table(['Action', ['Events', 'right']], alerts.fim.actions.map((item) => [item.name, fmt(item.count)]))] }, { width: '*', stack: [table(['Agent', ['Events', 'right']], alerts.fim.agents.map((item) => [item.name, fmt(item.count)]))] }], columnGap: 16 });
   }
+  if (keep('noise') && report.noise.ok) {
+    const noise = report.noise.data;
+    out.push(heading('Noise', 'High-volume, low-value rules worth tuning.'));
+    out.push({ text: `Tuning these rules would remove ${fmt(noise.reducible)} of ${fmt(noise.total)} alerts (${pct(noise.reducible, noise.total)}).`, fontSize: 9, margin: [0, 0, 0, 4] });
+    out.push(table(['Rule', ['Noise score', 'right'], ['Share', 'right'], ['Alerts', 'right']], noise.candidates.map((item) => [ruleCell(item.description, `rule ${item.ruleId}`), `${item.score}/100`, `${(item.share * 100).toFixed(1)}%`, fmt(item.count)]), ['*', 60, 50, 55]));
+  }
+
+  const left = skippedSections(report);
+  if (left.length) out.push({ text: `Left out because there was nothing to report: ${left.join(' · ')}.`, style: 'muted', margin: [0, 14, 0, 0] });
   return out;
 }
 
@@ -247,7 +279,7 @@ function escalationContent(record: ArchiveRecord & { escalation: EscalationData;
   const { escalation: data, note } = record;
   const when = dateFormat(org.timezone);
   const color = PRIORITY_COLOR[note.priority];
-  const list = (items: Array<{ name?: string; ip?: string; count: number }>) => (items.length ? items.map((item) => `${item.name ?? item.ip} (${fmt(item.count)})`).join(', ') : '—');
+  const list = nameList;
 
   const out: Node[] = header(org, 'Escalation report', note.title, [
     ['Period', `${when(record.window.start)} – ${when(record.window.end)}`],

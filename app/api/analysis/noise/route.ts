@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   if (!isIndexerConfigured()) return jsonOk({ status: 'demo', message: 'Wazuh Indexer is not configured', updatedAt: new Date().toISOString(), report: null });
   try {
-    const report = await getNoiseReport(parseTimeWindow(request.nextUrl.searchParams));
+    const agent = request.nextUrl.searchParams.get('agent')?.trim() ?? '';
+    const report = await getNoiseReport(parseTimeWindow(request.nextUrl.searchParams), /^\d{1,8}$/.test(agent) ? agent : null);
     return jsonOk({ status: 'connected', updatedAt: new Date().toISOString(), report });
   } catch (error) {
     console.error('Noise report error', error);

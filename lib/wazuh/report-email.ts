@@ -1,7 +1,7 @@
 import { currentSender } from '../auth/actor';
 import { sendMail, parseAddresses, senderHeaders, smtpStatus, type MailAttachment, type MailResult, type MailSender } from './mailer';
-import { readPlatformStore } from './platform-settings';
-import { ArchiveInputError, getArchived, markSent, type ArchiveRecord } from './report-archive';
+import { currentSlot, readPlatformStore, recordDailyEmail, withPlatformStore } from './platform-settings';
+import { ArchiveInputError, dailyDueForEmail, getArchived, markSent, type ArchiveRecord } from './report-archive';
 import { exportFileName, toCsv } from './report-export';
 import { toPdf } from './report-pdf';
 import { emailBody, reportSubject } from './report-text';
@@ -77,13 +77,20 @@ export async function emailArchived(id: string, body: Record<string, unknown>) {
   return deliver(await getArchived(id), { to, cc, subject, text, attach });
 }
 
-/** Called right after the automatic daily report is saved. */
+/**
+ * Called right after the automatic daily report is saved. Nobody is watching when this runs, so the
+ * outcome is stored: Report Settings shows it, and a failure (a rejected mailbox password, say) is
+ * not left to the server log alone.
+ */
 export async function emailDailyReport(record: ArchiveRecord) {
   const { settings } = await readPlatformStore();
   if (!settings.email.dailyEnabled || !settings.email.to.length) return;
+  const to = [...settings.email.to, ...settings.email.cc];
   const draft = await emailDraft(record);
   const result = await deliver(record, { to: settings.email.to, cc: settings.email.cc, subject: draft.subject, text: draft.text, attach: ['pdf'] }, 'system');
   if (!result.ok) console.error(`Daily report email failed: ${result.error}`);
+  await recordDailyEmail({ at: new Date().toISOString(), ok: result.ok, to, ...(result.ok ? {} : { error: result.error }) })
+    .catch((error) => console.error('Could not record the daily email result', error));
 }
 
 /** Sends a test, so sending under the signed-in user's address can be proven against the real mail server. */
@@ -107,4 +114,41 @@ export async function sendTestEmail(body: Record<string, unknown>) {
     sender
   });
   return { result, preview };
+}
+
+// How long after the chosen hour a missed send is still worth making.
+const GRACE_MS = 6 * 3_600_000;
+
+let sending = false;
+
+/**
+ * Once a minute: when the daily email is set to go at a fixed time rather than as soon as the
+ * report is written, this sends the newest report that has not gone out yet.
+ */
+export async function runDailyEmailOnce() {
+  if (sending) return;
+  sending = true;
+  try {
+    const { settings, state } = await readPlatformStore();
+    const { dailyEnabled, sendHour, to } = settings.email;
+    if (!dailyEnabled || sendHour == null || !to.length) return;
+    const slot = currentSlot({ enabled: true, frequency: 'daily', hour: sendHour, weekday: 0 }, settings.timezone);
+    if (!slot || (state.lastDailyEmailSlot && Date.parse(state.lastDailyEmailSlot) >= slot.getTime())) return;
+    const claim = () => withPlatformStore((store) => { store.state.lastDailyEmailSlot = slot.toISOString(); });
+    // A slot missed by hours (the server was down) is given up on rather than sent in the middle of
+    // the night; inside that window the send is simply tried again on the next minute.
+    if (Date.now() - slot.getTime() > GRACE_MS) return void (await claim());
+    // Nothing to send yet: the slot stays unclaimed, so a send time that falls a few minutes before
+    // the report is written (say 18:00 for a day that ends at 18:00) still goes out once it exists.
+    const record = await dailyDueForEmail(new Date(slot.getTime() - 86_400_000));
+    if (!record) return;
+    // The slot is claimed before sending, so a rejected mailbox is not retried every minute; the
+    // failure is reported on Report Settings instead.
+    await claim();
+    await emailDailyReport(record);
+  } catch (error) {
+    console.error('Timed daily report email failed', error);
+  } finally {
+    sending = false;
+  }
 }

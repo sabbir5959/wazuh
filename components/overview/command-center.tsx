@@ -10,10 +10,12 @@ import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import { TimeControls, formatTimeTick, usePageTime } from '@/components/soc/live-controls';
 import { describeRange } from '@/lib/discover/date-math';
 import { useApi } from '@/components/soc/use-api';
+import { useCanOpen, useMe } from '@/components/auth/session-context';
 import { geoPlace, useGeo } from '@/components/soc/geo';
 import { alertPriority, timeAgo } from '@/lib/wazuh/priority';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme';
 import { compactNumber } from '@/components/charts/viz';
+import { HelpTip } from '@/components/soc/help-tip';
 import type {
   AgentSummary,
   AlertRow,
@@ -89,15 +91,20 @@ function StatusPill({ label, status }: { label: string; status: ApiMode | undefi
   );
 }
 
-function SectionHeader({ title, subtitle, href, linkLabel = 'View all' }: { title: string; subtitle?: string; href?: string; linkLabel?: string }) {
+function SectionHeader({ title, subtitle, help, href, linkLabel = 'View all' }: { title: string; subtitle?: string; help?: string; href?: string; linkLabel?: string }) {
+  const canOpen = useCanOpen();
+  const link = href && canOpen(href) ? href : null;
   return (
     <div className="mb-4 flex items-start justify-between gap-3">
       <div>
-        <h2 className="text-base font-semibold text-white">{title}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold text-white">{title}</h2>
+          {help ? <HelpTip text={help} /> : null}
+        </div>
         {subtitle ? <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p> : null}
       </div>
-      {href ? (
-        <Link href={href} className="inline-flex shrink-0 items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
+      {link ? (
+        <Link href={link} className="inline-flex shrink-0 items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
           {linkLabel}
           <ArrowRight className="h-3.5 w-3.5" />
         </Link>
@@ -115,8 +122,10 @@ function KpiCard({ label, value, hint, icon: Icon, href, tone, loading }: {
   tone: string;
   loading: boolean;
 }) {
-  return (
-    <Link href={href} className={`group ${PANEL} transition hover:border-brand-500/30 hover:bg-white/[0.04]`}>
+  const canOpen = useCanOpen();
+  const open = canOpen(href);
+  const body = (
+    <>
       <div className="flex items-start justify-between gap-3">
         <div className="text-sm text-slate-500">{label}</div>
         <div className={`rounded-md border p-2 ${tone}`}>
@@ -126,9 +135,15 @@ function KpiCard({ label, value, hint, icon: Icon, href, tone, loading }: {
       {loading ? <Skeleton className="mt-3 h-9 w-24" /> : <div className="mt-2 text-xl font-semibold sm:text-2xl tabular-nums text-white">{value}</div>}
       <div className="mt-2 flex items-center justify-between text-sm text-slate-500">
         <span>{hint}</span>
-        <ArrowRight className="h-3.5 w-3.5 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
+        {open ? <ArrowRight className="h-3.5 w-3.5 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" /> : null}
       </div>
-    </Link>
+    </>
+  );
+  // A card the role cannot follow keeps the number but loses the link, so no click goes nowhere.
+  return open ? (
+    <Link href={href} className={`group ${PANEL} transition hover:border-brand-500/30 hover:bg-white/[0.04]`}>{body}</Link>
+  ) : (
+    <div className={PANEL}>{body}</div>
   );
 }
 
@@ -173,7 +188,7 @@ function SeverityPanel({ buckets, linkParams, loading }: { buckets: SeverityBuck
   const total = buckets.reduce((sum, bucket) => sum + bucket.value, 0);
   return (
     <div className={PANEL}>
-      <SectionHeader title="Severity breakdown" subtitle="Click a level to open matching alerts" />
+      <SectionHeader title="Severity breakdown" help="Click a level to open matching alerts" />
       {loading ? (
         <div className="space-y-3">{[0, 1, 2, 3].map((index) => <Skeleton key={index} className="h-10" />)}</div>
       ) : (
@@ -238,7 +253,7 @@ function AgentHealthPanel({ agents, loading }: { agents: AgentSummary | null; lo
 function TriageQueue({ rows, loading, onSelect }: { rows: AlertRow[]; loading: boolean; onSelect: (row: AlertRow) => void }) {
   return (
     <div className={PANEL}>
-      <SectionHeader title="Triage queue" subtitle="Critical and high alerts ranked by severity, recency and indicator richness" href="/alerts/critical" linkLabel="All critical" />
+      <SectionHeader title="Triage queue" help="Critical and high alerts ranked by severity, recency and indicator richness" href="/alerts/critical" linkLabel="All critical" />
       {loading ? (
         <div className="space-y-2">{[0, 1, 2, 3, 4].map((index) => <Skeleton key={index} className="h-12" />)}</div>
       ) : rows.length === 0 ? (
@@ -304,39 +319,49 @@ function TriageQueue({ rows, loading, onSelect }: { rows: AlertRow[]; loading: b
 
 type RankRow = { key: string; label: string; sub?: string; count: number; severity?: SeverityLabel; href: string };
 
-function RankPanel({ title, subtitle, rows, loading, emptyMessage, mono = false }: {
+function RankPanel({ title, help, rows, loading, emptyMessage, mono = false }: {
   title: string;
-  subtitle: string;
+  help: string;
   rows: RankRow[];
   loading: boolean;
   emptyMessage: string;
   mono?: boolean;
 }) {
+  const canOpen = useCanOpen();
   const max = rows.reduce((value, row) => Math.max(value, row.count), 0);
   return (
     <div className={PANEL}>
-      <SectionHeader title={title} subtitle={subtitle} />
+      <SectionHeader title={title} help={help} />
       {loading ? (
         <div className="space-y-2">{[0, 1, 2, 3, 4].map((index) => <Skeleton key={index} className="h-9" />)}</div>
       ) : rows.length === 0 ? (
         <div className="py-6 text-center text-sm text-slate-500">{emptyMessage}</div>
       ) : (
         <div className="space-y-1">
-          {rows.slice(0, 7).map((row) => (
-            <Link key={row.key} href={row.href} className="group block rounded-md px-2 py-1.5 transition hover:bg-white/[0.04]">
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="flex min-w-0 items-center gap-2">
-                  {row.severity ? <span className={`h-2 w-2 shrink-0 rounded-full ${SEVERITY_STYLE[row.severity].bar}`} title={`Highest: ${SEVERITY_STYLE[row.severity].label}`} /> : null}
-                  <span className={`truncate text-slate-200 ${mono ? 'font-mono text-sm' : ''}`} title={row.label}>{row.label}</span>
-                </span>
-                <span className="shrink-0 tabular-nums text-slate-400">{row.count.toLocaleString()}</span>
-              </div>
-              {row.sub ? <div className="truncate pl-4 text-sm text-slate-500" title={row.sub}>{row.sub}</div> : null}
-              <div className="ml-4 mt-1 h-1 rounded-full bg-white/[0.05]">
-                <div className="h-1 rounded-full bg-brand-400/60 group-hover:bg-brand-300" style={{ width: `${max ? (row.count / max) * 100 : 0}%` }} />
-              </div>
-            </Link>
-          ))}
+          {rows.slice(0, 7).map((row) => {
+            const open = canOpen(row.href);
+            const body = (
+              <>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="flex min-w-0 items-center gap-2">
+                    {row.severity ? <span className={`h-2 w-2 shrink-0 rounded-full ${SEVERITY_STYLE[row.severity].bar}`} title={`Highest: ${SEVERITY_STYLE[row.severity].label}`} /> : null}
+                    <span className={`truncate text-slate-200 ${mono ? 'font-mono text-sm' : ''}`} title={row.label}>{row.label}</span>
+                  </span>
+                  <span className="shrink-0 tabular-nums text-slate-400">{row.count.toLocaleString()}</span>
+                </div>
+                {row.sub ? <div className="truncate pl-4 text-sm text-slate-500" title={row.sub}>{row.sub}</div> : null}
+                <div className="ml-4 mt-1 h-1 rounded-full bg-white/[0.05]">
+                  <div className="h-1 rounded-full bg-brand-400/60 group-hover:bg-brand-300" style={{ width: `${max ? (row.count / max) * 100 : 0}%` }} />
+                </div>
+              </>
+            );
+            // The ranking still informs a role that cannot open the page it pivots to; the click does not.
+            return open ? (
+              <Link key={row.key} href={row.href} className="group block rounded-md px-2 py-1.5 transition hover:bg-white/[0.04]">{body}</Link>
+            ) : (
+              <div key={row.key} className="block rounded-md px-2 py-1.5">{body}</div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -351,6 +376,8 @@ function ModuleTile({ label, description, href, icon: Icon, total, loading }: {
   total: number | null;
   loading: boolean;
 }) {
+  const canOpen = useCanOpen();
+  if (!canOpen(href)) return null;
   return (
     <Link href={href} className={`group flex items-center gap-4 ${PANEL} transition hover:border-brand-500/30 hover:bg-white/[0.04]`}>
       <div className="rounded-md border border-brand-500/20 bg-brand-500/10 p-3 text-brand-200">
@@ -370,7 +397,12 @@ function ModuleTile({ label, description, href, icon: Icon, total, loading }: {
 
 export function CommandCenter() {
   const time = usePageTime();
+  const { can: mayUse } = useMe();
   const [selected, setSelected] = useState<AlertRow | null>(null);
+
+  // Fleet health is only shown to roles that can open the Agents page and do something about it.
+  // Without that, a "3 disconnected" warning is a dead end: the reader cannot look, chase or fix it.
+  const showAgents = mayUse('agents');
 
   const tick = time.tick;
   const linkParams = time.linkParams;
@@ -379,7 +411,7 @@ export function CommandCenter() {
   const windowed = (path: string, extra = '') => (time.timeQuery ? `${path}?${time.timeQuery}${extra}` : null);
   const health = useApi<HealthPayload>('/api/health', tick);
   const stats = useApi<StatsPayload>(windowed('/api/stats'), tick);
-  const agents = useApi<AgentSummary>('/api/agents', tick);
+  const agents = useApi<AgentSummary>(showAgents ? '/api/agents' : null, tick);
   const critical = useApi<ListPayload<AlertRow>>(windowed('/api/alerts', '&severity=critical&pageSize=25'), tick);
   const high = useApi<ListPayload<AlertRow>>(windowed('/api/alerts', '&severity=high&pageSize=25'), tick);
   const sourceIps = useApi<ListPayload<TopSourceIpRow>>(windowed('/api/top-source-ips'), tick);
@@ -390,7 +422,7 @@ export function CommandCenter() {
   const vulns = useApi<ModulePayload>(windowed('/api/vulnerabilities', '&pageSize=1'), tick);
   const latest = useApi<ListPayload<AlertRow>>('/api/alerts?timeRange=7d&pageSize=1', tick);
 
-  const refreshing = [health, stats, agents, critical, high, sourceIps, rules].some((section) => section.loading);
+  const refreshing = [health, stats, critical, high, sourceIps, rules, ...(showAgents ? [agents] : [])].some((section) => section.loading);
   const kpis = stats.data?.kpis;
 
   const triageRows = useMemo(() => {
@@ -439,7 +471,6 @@ export function CommandCenter() {
     <PageFrame
       eyebrow="SOC Dashboard"
       title="Command Center"
-      description="What needs attention right now, at a glance. Every number links to the events behind it."
       actions={
         <div className="flex flex-col items-start gap-3 xl:items-end">
           <TimeControls time={time} refreshing={refreshing} />
@@ -483,28 +514,32 @@ export function CommandCenter() {
         </div>
       ) : null}
 
-      <section className="grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-5">
+      <section className={`grid grid-cols-2 gap-3 sm:gap-4 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 ${showAgents ? 'xl:grid-cols-5' : 'xl:grid-cols-3'}`}>
         <KpiCard label="Total alerts" value={formatNumber(kpis?.totalAlerts)} hint={describeRange(time.range)} icon={Activity} href={alertsHref(linkParams)} tone="border-brand-500/20 bg-brand-500/10 text-brand-200" loading={stats.initialLoading} />
         <KpiCard label="Critical" value={formatNumber(kpis?.critical)} hint="Level 12–15" icon={ShieldAlert} href={`/alerts/critical?${new URLSearchParams(linkParams)}`} tone="border-red-500/20 bg-red-500/10 text-red-300" loading={stats.initialLoading} />
         <KpiCard label="High" value={formatNumber(kpis?.high)} hint="Level 8–11" icon={AlertTriangle} href={alertsHref({ ...linkParams, severity: 'high' })} tone="border-orange-500/20 bg-orange-500/10 text-orange-300" loading={stats.initialLoading} />
-        <KpiCard
-          label="Active agents"
-          value={agents.data?.active != null ? `${agents.data.active.toLocaleString()}${agents.data.total != null ? ` / ${agents.data.total.toLocaleString()}` : ''}` : formatNumber(kpis?.activeAgents)}
-          hint="Reporting to manager"
-          icon={Users}
-          href="/agents"
-          tone="border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
-          loading={agents.initialLoading}
-        />
-        <KpiCard
-          label="Disconnected"
-          value={formatNumber(agents.data?.disconnected)}
-          hint={(agents.data?.disconnected ?? 0) > 0 ? 'Agents need attention' : 'All agents reporting'}
-          icon={WifiOff}
-          href="/agents"
-          tone={(agents.data?.disconnected ?? 0) > 0 ? 'border-red-500/20 bg-red-500/10 text-red-300' : 'border-white/10 bg-white/[0.03] text-slate-400'}
-          loading={agents.initialLoading}
-        />
+        {showAgents ? (
+          <>
+            <KpiCard
+              label="Active agents"
+              value={agents.data?.active != null ? `${agents.data.active.toLocaleString()}${agents.data.total != null ? ` / ${agents.data.total.toLocaleString()}` : ''}` : formatNumber(kpis?.activeAgents)}
+              hint="Reporting to manager"
+              icon={Users}
+              href="/agents"
+              tone="border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
+              loading={agents.initialLoading}
+            />
+            <KpiCard
+              label="Disconnected"
+              value={formatNumber(agents.data?.disconnected)}
+              hint={(agents.data?.disconnected ?? 0) > 0 ? 'Agents need attention' : 'All agents reporting'}
+              icon={WifiOff}
+              href="/agents"
+              tone={(agents.data?.disconnected ?? 0) > 0 ? 'border-red-500/20 bg-red-500/10 text-red-300' : 'border-white/10 bg-white/[0.03] text-slate-400'}
+              loading={agents.initialLoading}
+            />
+          </>
+        ) : null}
       </section>
 
       <section className="grid gap-5 xl:grid-cols-[1.7fr_1fr]">
@@ -512,15 +547,15 @@ export function CommandCenter() {
         <SeverityPanel buckets={stats.data?.severityDistribution ?? []} linkParams={linkParams} loading={stats.initialLoading} />
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-[1.7fr_1fr]">
+      <section className={`grid gap-5 ${showAgents ? 'xl:grid-cols-[1.7fr_1fr]' : ''}`}>
         <TriageQueue rows={triageRows} loading={critical.initialLoading || high.initialLoading} onSelect={setSelected} />
-        <AgentHealthPanel agents={agents.data} loading={agents.initialLoading} />
+        {showAgents ? <AgentHealthPanel agents={agents.data} loading={agents.initialLoading} /> : null}
       </section>
 
       <section className="grid gap-5 lg:grid-cols-3">
-        <RankPanel title="Top source IPs" subtitle="Click to analyze in Network" rows={sourceRows} loading={sourceIps.initialLoading} emptyMessage="No source IPs in this range." mono />
-        <RankPanel title="Top rules" subtitle="Noisiest detections in this range" rows={ruleRows} loading={rules.initialLoading} emptyMessage="No rules fired in this range." />
-        <RankPanel title="Most affected agents" subtitle="Endpoints with the most alerts" rows={agentRows} loading={stats.initialLoading} emptyMessage="No agent activity in this range." />
+        <RankPanel title="Top source IPs" help={mayUse('network') ? 'Click to analyze in Network' : 'Busiest source addresses in this range'} rows={sourceRows} loading={sourceIps.initialLoading} emptyMessage="No source IPs in this range." mono />
+        <RankPanel title="Top rules" help="Noisiest detections in this range" rows={ruleRows} loading={rules.initialLoading} emptyMessage="No rules fired in this range." />
+        <RankPanel title="Most affected agents" help="Endpoints with the most alerts" rows={agentRows} loading={stats.initialLoading} emptyMessage="No agent activity in this range." />
       </section>
 
       <section>

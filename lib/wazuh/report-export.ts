@@ -2,6 +2,7 @@ import type { ArchiveRecord } from './report-archive';
 import type { EscalationData, EscalationNote } from './escalation';
 import { evidenceSubtitle, groupEvents } from './escalation-events';
 import type { Report } from './report';
+import { sectionHasContent, skippedSections } from './report-sections';
 
 // Turns a saved report into files a senior can open without the dashboard: a self-contained HTML
 // page (prints cleanly to PDF, attaches to email) and a CSV for Excel. Everything is escaped and
@@ -70,8 +71,13 @@ ul.hl{margin:12px 0 0;padding-left:18px}ul.hl li{margin:3px 0}
 pre{white-space:pre-wrap;word-break:break-all;background:#f8fafc;border:1px solid #e2e8f0;border-radius:4px;padding:8px;margin:6px 0 0;font-size:11.5px;max-height:none}
 .group{border-top:1px solid #e2e8f0;padding-top:12px;margin-top:12px}.group:first-of-type{border-top:0;margin-top:0;padding-top:0}
 footer{color:#94a3b8;font-size:11.5px;text-align:center;margin-top:24px}
-@media print{body{background:#fff}.page{padding:0}section{border-color:#cbd5e1}}
+/* Browsers drop background colours when printing, which would leave the trend bars and the
+   severity badges blank, so colour is forced on for print. */
+@media print{@page{margin:12mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:#fff}.page{padding:0;max-width:none}section{border-color:#cbd5e1}}
 `;
+
+const nameList = (items: Array<{ name?: string; ip?: string; count: number }> | undefined) =>
+  items?.length ? items.map((item) => `${esc(item.name ?? item.ip)} <span class="muted">(${fmt(item.count)})</span>`).join(', ') : '<span class="muted">\u2014</span>';
 
 const badge = (level: number) => `<span class="badge" style="background:${SEV_COLOR[levelSeverity(level)]}">L${esc(level)}</span>`;
 const sevDot = (key: string) => `<span class="badge" style="background:${SEV_COLOR[key] ?? '#64748b'}">${esc(key)}</span>`;
@@ -101,6 +107,8 @@ function reportHtml(record: ArchiveRecord & { report: Report }, org: Org) {
   const when = dateFormat(org.timezone);
   const alerts = report.alerts.ok ? report.alerts.data : null;
   const unavailable = (part: { ok: boolean; error?: string }) => `<p class="muted">${esc(part.ok ? '' : part.error)}</p>`;
+  // A section with nothing in it is left out rather than printed as a row of zeros.
+  const keep = (name: Parameters<typeof sectionHasContent>[1]) => sectionHasContent(report, name);
   const parts: string[] = [];
 
   if (alerts) {
@@ -123,21 +131,32 @@ function reportHtml(record: ArchiveRecord & { report: Report }, org: Org) {
       SEVERITIES.map((key) => [sevDot(key), fmt(alerts.severity[key]), pct(alerts.severity[key], alerts.total), fmt(alerts.prevSeverity[key])])
     )}`));
 
-    parts.push(section('Critical rules', 'Every rule at level 12+ that fired in this period.', table(
-      ['Rule', 'Agents', 'Last seen', ['Alerts', 'n']],
-      alerts.criticalRules.map((rule) => [`${esc(rule.description)}<div class="mono muted">${esc(rule.ruleId)} · ${badge(rule.level)}</div>`, esc(rule.agents.join(', ')), esc(when(rule.lastSeen)), fmt(rule.count)]),
-      'No critical alerts in this period.'
-    )));
+    // One block per critical rule rather than a four-column table: a senior has to be able to see
+    // what happened without opening the dashboard, so the log line and the context come with it.
+    parts.push(section('Critical rules', 'Every rule at level 12+ that fired, with who, where and when. The log line is the most recent example.',
+      alerts.criticalRules.length
+        ? alerts.criticalRules.map((rule) => `<div class="group">
+        <div>${badge(rule.level)} <b>${esc(rule.description)}</b> <span class="mono muted">rule ${esc(rule.ruleId)}</span></div>
+        <table style="margin-top:6px"><tbody>
+          <tr><td style="width:150px" class="muted">Alerts</td><td>${fmt(rule.count)}${rule.firstSeen ? ` · first ${esc(when(rule.firstSeen))}` : ''} · last ${esc(when(rule.lastSeen))}</td></tr>
+          <tr><td class="muted">Agents</td><td>${rule.agents.length ? esc(rule.agents.join(', ')) : '<span class="muted">\u2014</span>'}</td></tr>
+          ${rule.sourceIps?.length ? `<tr><td class="muted">Source IPs</td><td class="mono">${nameList(rule.sourceIps)}</td></tr>` : ''}
+          ${rule.users?.length ? `<tr><td class="muted">Users</td><td>${nameList(rule.users)}</td></tr>` : ''}
+          ${rule.mitre?.length ? `<tr><td class="muted">MITRE ATT&amp;CK</td><td>${esc(rule.mitre.join(', '))}</td></tr>` : ''}
+          ${rule.ruleGroups?.length ? `<tr><td class="muted">Rule groups</td><td>${esc(rule.ruleGroups.join(', '))}</td></tr>` : ''}
+        </tbody></table>
+        ${rule.sampleLog ? `<pre>${esc(rule.sampleLog)}</pre>` : ''}
+      </div>`).join('')
+        : '<p class="muted">No critical alerts in this period.</p>'));
     parts.push(section('Top rules', 'Rules that produced the most alerts.', table(
       ['Rule', 'Level', ['Agents', 'n'], ['Alerts', 'n'], ['Share', 'n']],
       alerts.topRules.map((rule) => [`${esc(rule.description)}<div class="mono muted">${esc(rule.ruleId)}</div>`, badge(rule.level), fmt(rule.agents), fmt(rule.count), pct(rule.count, alerts.total)])
     )));
-    parts.push(`<div class="grid2">${section('Busiest agents', '', table(['Agent', ['Critical', 'n'], ['High', 'n'], ['Alerts', 'n']], alerts.topAgents.map((item) => [esc(item.agent), fmt(item.critical), fmt(item.high), fmt(item.count)])))}${section(
-      'Top source IPs',
-      '',
-      table(['Source IP', 'Max level', ['Blocked', 'n'], ['Alerts', 'n']], alerts.topSources.map((item) => [`<span class="mono">${esc(item.ip)}</span>`, badge(item.maxLevel), pct(item.blocked, item.count), fmt(item.count)]))
-    )}</div>`);
-    if (alerts.tactics.length || alerts.techniques.length) {
+    const agentsTable = section('Busiest agents', '', table(['Agent', ['Critical', 'n'], ['High', 'n'], ['Alerts', 'n']], alerts.topAgents.map((item) => [esc(item.agent), fmt(item.critical), fmt(item.high), fmt(item.count)])));
+    parts.push(keep('sources')
+      ? `<div class="grid2">${agentsTable}${section('Top source IPs', '', table(['Source IP', 'Max level', ['Blocked', 'n'], ['Alerts', 'n']], alerts.topSources.map((item) => [`<span class="mono">${esc(item.ip)}</span>`, badge(item.maxLevel), pct(item.blocked, item.count), fmt(item.count)])))}</div>`
+      : agentsTable);
+    if (keep('mitre')) {
       parts.push(`<div class="grid2">${section('MITRE ATT&CK tactics', '', table(['Tactic', ['Alerts', 'n']], alerts.tactics.map((item) => [esc(item.name), fmt(item.count)])))}${section(
         'MITRE ATT&CK techniques',
         '',
@@ -148,7 +167,7 @@ function reportHtml(record: ArchiveRecord & { report: Report }, org: Org) {
     parts.push(section('Alerts', '', unavailable(report.alerts)));
   }
 
-  if (report.incidents.ok) {
+  if (keep('incidents') && report.incidents.ok) {
     const inc = report.incidents.data;
     parts.push(section('Incidents', 'Opened and closed in this period; the open list is as of report time.', `<div class="stats">
       ${stat('Opened', fmt(inc.created))}${stat('Closed', fmt(inc.closed))}${stat('Open', fmt(inc.openNow))}
@@ -161,16 +180,26 @@ function reportHtml(record: ArchiveRecord & { report: Report }, org: Org) {
       agents.disconnectedNames.length ? `<p class="muted" style="margin-top:10px">Disconnected: ${esc(agents.disconnectedNames.join(', '))}</p>` : ''
     }`));
   }
-  if (report.vulnerabilities.ok) {
+  if (keep('vulnerabilities') && report.vulnerabilities.ok) {
     const vulns = report.vulnerabilities.data;
     parts.push(section('Vulnerabilities', 'Inventory from the last Wazuh scan.', `<div class="stats">${SEVERITIES.map((key) => stat(key[0].toUpperCase() + key.slice(1), fmt(vulns.severity[key] ?? 0))).join('')}${stat('Affected agents', fmt(vulns.affectedAgents))}</div><div style="margin-top:12px">${table(
       ['CVE', 'Severity', ['CVSS', 'n'], 'Package', ['Agents', 'n']],
       vulns.topCves.map((item) => [`<span class="mono">${esc(item.cve)}</span>`, esc(item.severity), item.cvss == null ? '—' : item.cvss.toFixed(1), esc(item.package), fmt(item.affectedAgents)])
     )}</div>`));
   }
-  if (alerts?.fim.total) {
+  if (keep('fim') && alerts?.fim.total) {
     parts.push(section('File integrity monitoring', `${fmt(alerts.fim.total)} file events.`, `<div class="grid2">${table(['Action', ['Events', 'n']], alerts.fim.actions.map((item) => [esc(item.name), fmt(item.count)]))}${table(['Agent', ['Events', 'n']], alerts.fim.agents.map((item) => [esc(item.name), fmt(item.count)]))}</div>`));
   }
+  if (keep('noise') && report.noise.ok) {
+    const noise = report.noise.data;
+    parts.push(section('Noise', 'High-volume, low-value rules worth tuning.', `<p>Tuning these rules would remove <b>${fmt(noise.reducible)}</b> of ${fmt(noise.total)} alerts (${pct(noise.reducible, noise.total)}).</p>${table(
+      ['Rule', ['Noise score', 'n'], ['Share', 'n'], ['Alerts', 'n']],
+      noise.candidates.map((item) => [`${esc(item.description)}<div class="mono muted">${esc(item.ruleId)}</div>`, `${item.score}/100`, `${(item.share * 100).toFixed(1)}%`, fmt(item.count)])
+    )}`));
+  }
+
+  const left = skippedSections(report);
+  if (left.length) parts.push(`<p class="muted" style="margin:0 0 16px">Left out because there was nothing to report: ${esc(left.join(' \u00b7 '))}.</p>`);
 
   const meta = [
     `<div>Period: <b>${esc(when(record.window.start))} → ${esc(when(record.window.end))}</b></div>`,
@@ -184,7 +213,7 @@ function reportHtml(record: ArchiveRecord & { report: Report }, org: Org) {
 function escalationHtml(record: ArchiveRecord & { escalation: EscalationData; note: EscalationNote }, org: Org) {
   const { escalation: data, note } = record;
   const when = dateFormat(org.timezone);
-  const list = (items: Array<{ name?: string; ip?: string; count: number }>) => (items.length ? items.map((item) => `${esc(item.name ?? item.ip)} <span class="muted">(${fmt(item.count)})</span>`).join(', ') : '<span class="muted">—</span>');
+  const list = nameList;
 
   const parts: string[] = [];
   parts.push(`<div class="callout ${esc(note.priority)}"><b>Priority ${esc(note.priority)}</b> · ${fmt(data.totals.events)} alert(s) at level ${esc(data.minLevel)}+ · ${fmt(data.totals.rules)} rule(s) · ${fmt(data.totals.agents)} agent(s)</div>`);

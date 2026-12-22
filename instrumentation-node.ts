@@ -4,6 +4,7 @@ import { ensureAdminAccount, syncBuiltinRoles } from './lib/auth/store';
 import { startNotifier } from './lib/wazuh/notifier';
 import { runReportScheduleOnce } from './lib/wazuh/report-delivery';
 import { runDailyArchiveOnce } from './lib/wazuh/report-archive';
+import { runDailyEmailOnce } from './lib/wazuh/report-email';
 
 // First start: creates the `admin` account and prints its one-time password to the server log.
 // Then bring the built-in role ladder up to date — new seats are added and untouched ones refreshed,
@@ -20,4 +21,4 @@ ensureAdminAccount()
   })
   .catch((error) => console.error('Could not prepare accounts and roles', error));
 
-startNotifier([runReportScheduleOnce, runDailyArchiveOnce]);
+startNotifier([runReportScheduleOnce, runDailyArchiveOnce, runDailyEmailOnce]);

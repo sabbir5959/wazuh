@@ -1,9 +1,11 @@
 import type { AgentDevice, AgentNetworkInterface, AgentRow, AgentSummary, AgentStatus, ClusterNode } from './types';
-import { buildBasicAuthHeader, buildBearerAuthHeader, requestJson } from './http-client';
+import { buildBasicAuthHeader, buildBearerAuthHeader, requestJson, requestRaw } from './http-client';
 
 export type ManagerRequestResult<T> = {
   data: T;
   status: number;
+  /** The unparsed body, for endpoints that answer with XML rather than JSON. */
+  text: string;
 };
 
 const authCache = {
@@ -91,7 +93,26 @@ export async function requestManager<T>(path: string, init?: RequestInit, retry 
     throw new Error(`Manager request failed (${response.status}): ${response.text.slice(0, 200)}`);
   }
 
-  return { data: response.data, status: response.status };
+  return { data: response.data, status: response.status, text: response.text };
+}
+
+/**
+ * Like requestManager, but hands back the body unparsed. The ruleset file endpoints answer with the
+ * XML itself when raw=true, and parsing that as JSON throws before the text can be looked at.
+ */
+export async function requestManagerText(path: string): Promise<{ status: number; text: string }> {
+  const config = getManagerConfig();
+  if (!config.baseUrl) throw new Error('Wazuh Manager not configured');
+  const token = await authenticate();
+  const response = await requestRaw(`${config.baseUrl.replace(/\/$/, '')}${path}`, {
+    method: 'GET',
+    headers: { Authorization: buildBearerAuthHeader(token), Accept: 'application/xml, application/json' },
+    serverName: config.serverName
+  });
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`Manager request failed (${response.status}): ${response.text.slice(0, 200)}`);
+  }
+  return { status: response.status, text: response.text };
 }
 
 function pickFirstString(source: Record<string, unknown>, keys: string[]) {
@@ -540,6 +561,36 @@ export async function getManagerLogs(level: 'error' | 'warning' | 'critical' = '
     level: String(item.level ?? level),
     description: String(item.description ?? '').slice(0, 400)
   }));
+}
+
+/** The caller asked for something that is not removable, rather than the manager refusing. */
+export class AgentInputError extends Error {}
+
+/**
+ * Removes an agent from the manager. The agent keeps running on its machine but is de-registered:
+ * it stops reporting, and its key has to be issued again before it can come back. `status=all` and
+ * `older_than=0s` mean "this agent whatever state it is in", rather than the API's default, which
+ * only deletes agents that have been quiet for a while.
+ */
+export async function removeAgent(id: string): Promise<{ message: string }> {
+  if (!isConfigured()) throw new Error('Wazuh Manager not configured');
+  if (!/^\d{1,8}$/.test(id)) throw new AgentInputError('That is not an agent id');
+  // 000 is the manager's own entry; deleting it is not a thing the API will do, and asking is worse
+  // than refusing here.
+  if (Number(id) === 0) throw new AgentInputError('The Wazuh manager itself cannot be removed');
+
+  const query = new URLSearchParams({ agents_list: id, status: 'all', older_than: '0s' });
+  const response = await requestManager<{
+    data?: { affected_items?: unknown[]; failed_items?: Array<{ error?: { message?: string } }>; total_failed_items?: number };
+    message?: string;
+  }>(`/agents?${query}`, { method: 'DELETE' });
+
+  // The API answers 200 even when it refused, with the reason inside failed_items.
+  const data = response.data?.data ?? {};
+  if (!data.affected_items?.length) {
+    throw new Error(data.failed_items?.[0]?.error?.message || response.data?.message || 'The manager did not remove the agent');
+  }
+  return { message: response.data?.message ?? 'Agent removed' };
 }
 
 /** Restarts wazuh-manager through the API, to bring a stopped daemon (analysisd, remoted) back. */

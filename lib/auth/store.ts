@@ -69,7 +69,8 @@ const storePath = () => path.join(dataDir(), 'auth.json');
 /** The monitoring surfaces every SOC seat above intern can read. */
 const SOC_READ: ModuleKey[] = [
   'overview', 'logs', 'threatHunting', 'investigations', 'network', 'agents',
-  'vulnerabilities', 'malware', 'fim', 'mitre', 'threatIntel', 'analysis'
+  // Reading the ruleset is part of triage: "what does rule 31151 actually match?"
+  'vulnerabilities', 'malware', 'fim', 'mitre', 'threatIntel', 'analysis', 'ruleset'
 ];
 
 const at = (level: 'view' | 'edit', ...modules: ModuleKey[]) =>
@@ -105,7 +106,7 @@ export function defaultRoles(): Role[] {
 
     role('detection-engineer', 60, 'Detection Engineer',
       'Specialist track beside L3. Tunes rules and decoders, cuts the noise L1 is drowning in, and keeps the Wazuh platform itself healthy.',
-      { ...at('view', ...SOC_READ), ...at('edit', 'management', 'notifications'), ...at('view', 'incidents', 'reports', 'compliance', 'sca') }),
+      { ...at('view', ...SOC_READ), ...at('edit', 'management', 'notifications', 'ruleset'), ...at('view', 'incidents', 'reports', 'compliance', 'sca') }),
 
     role('soc-manager', 70, 'SOC Manager / Shift Lead',
       'Runs the shift: assigns work, approves escalations, signs off reports, and reads the audit trail to see who did what. Cannot create or change accounts.',
@@ -311,10 +312,17 @@ export async function getSessionUser(id: string) {
   return { user, role: userRole ?? null, permissions: userRole?.permissions ?? cleanPermissions({}) };
 }
 
-/** Admin-typed one-time password if given (checked like any password), otherwise a generated one. */
-function oneTimePassword(input: unknown, username: string) {
+/**
+ * Admin-typed one-time password if given, otherwise a generated one. What the admin types is taken
+ * as-is: the strength rules deliberately do not apply here, because this password works only until
+ * the user's first sign-in, where `checkNewPassword` does apply to the one they keep. The only limit
+ * is the length cap, since `verifyLogin` refuses anything longer and the account could not sign in.
+ */
+function oneTimePassword(input: unknown) {
   if (input === undefined || input === null || input === '') return generatePassword();
-  return checkNewPassword(input, username);
+  if (typeof input !== 'string') throw new AuthInputError('Password is required');
+  if (input.length > 200) throw new AuthInputError('Password is too long');
+  return input;
 }
 
 /** Creates an account with a one-time password (generated or admin-chosen), shown to the admin once. */
@@ -323,7 +331,7 @@ export async function createUser(body: Record<string, unknown>, actor: string) {
   const name = cleanName(body.name);
   const email = cleanEmail(body.email);
   const roleId = typeof body.roleId === 'string' ? body.roleId : '';
-  const password = oneTimePassword(body.password, username);
+  const password = oneTimePassword(body.password);
   const passwordHash = await hashPassword(password);
   const user = await withStore((store) => {
     if (!store.roles.some((item) => item.id === roleId)) throw new AuthInputError('Choose a role');
@@ -359,7 +367,7 @@ export async function updateUser(id: string, body: Record<string, unknown>, acto
 export async function resetPassword(id: string, input?: unknown) {
   const username = (await listUsers()).find((item) => item.id === id)?.username;
   if (!username) throw new AuthNotFoundError('User not found');
-  const password = oneTimePassword(input, username);
+  const password = oneTimePassword(input);
   const passwordHash = await hashPassword(password);
   const user = await withStore((store) => {
     const target = findUser(store, id);

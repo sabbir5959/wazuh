@@ -13,6 +13,7 @@ import { severityLabelFromLevel } from '@/lib/wazuh/severity';
 import type { FeedResult, FeedStatus } from '@/lib/wazuh/intel-feeds';
 import type { CountRow, IndicatorLookup, IpIndicator, MaliciousFile, ThreatIntelOverview, Verdict } from '@/lib/wazuh/threat-intel';
 import type { ApiMode, SeverityLabel } from '@/lib/wazuh/types';
+import { HelpTip } from '@/components/soc/help-tip';
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 
@@ -33,10 +34,10 @@ function Skeleton({ className = 'h-24' }: { className?: string }) {
   return <div className={`animate-pulse rounded-md bg-white/[0.04] ${className}`} />;
 }
 
-function PanelTitle({ title, subtitle, icon: Icon }: { title: string; subtitle?: string; icon?: LucideIcon }) {
+function PanelTitle({ title, subtitle, help, icon: Icon }: { title: string; subtitle?: string; help?: string; icon?: LucideIcon }) {
   return (
     <div className="mb-4">
-      <h2 className="flex items-center gap-2 text-base font-semibold text-white">{Icon ? <Icon className="h-4 w-4 text-brand-300" /> : null}{title}</h2>
+      <h2 className="flex items-center gap-2 text-base font-semibold text-white">{Icon ? <Icon className="h-4 w-4 text-brand-300" /> : null}{title}{help ? <HelpTip text={help} /> : null}</h2>
       {subtitle ? <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p> : null}
     </div>
   );
@@ -461,7 +462,7 @@ export function ThreatIntelPage() {
     <PageFrame
       eyebrow="Intelligence"
       title="Threat Intelligence"
-      description="External IPs and files from your Wazuh alerts, scored against GeoIP, Tor/VPN lists and reputation feeds. Look up any IP, domain or hash."
+      help="External IPs and files from your alerts, scored against GeoIP, Tor/VPN lists and reputation feeds."
       actions={
         <div className="flex flex-col items-start gap-2 xl:items-end">
           <TimeControls time={time} refreshing={overview.loading} />
@@ -533,7 +534,7 @@ export function ThreatIntelPage() {
 
         <div className="space-y-4">
           <section className={PANEL}>
-            <PanelTitle title="Anonymized sources" subtitle="External IPs on the Tor, VPN and hosting lists" />
+            <PanelTitle title="Anonymized sources" help="External IPs on the Tor, VPN and hosting lists" />
             {loading ? <Skeleton className="h-24" /> : (
               <div className="space-y-2">
                 {(['tor', 'vpn', 'hosting'] as const).map((kind) => (
@@ -546,18 +547,18 @@ export function ThreatIntelPage() {
             )}
           </section>
           <section className={PANEL}>
-            <PanelTitle title="Risky infrastructure" subtitle="ASNs hosting malicious or suspicious IPs" />
+            <PanelTitle title="Risky infrastructure" help="ASNs hosting malicious or suspicious IPs" />
             {loading ? <Skeleton className="h-40" /> : data && data.topAsns.length > 0 ? <BarList rows={data.topAsns} /> : <Empty message="No risky IPs with ASN data." />}
           </section>
           <section className={PANEL}>
-            <PanelTitle title="Risky countries" subtitle="Countries of malicious or suspicious IPs" />
+            <PanelTitle title="Risky countries" help="Countries of malicious or suspicious IPs" />
             {loading ? <Skeleton className="h-40" /> : data && data.topCountries.length > 0 ? <BarList rows={data.topCountries} /> : <Empty message="No risky IPs with a known country." />}
           </section>
         </div>
       </section>
 
       <section className={PANEL}>
-        <PanelTitle title="Malicious files" icon={Bug} subtitle="Files the Wazuh VirusTotal integration flagged as malicious, grouped by SHA1" />
+        <PanelTitle title="Malicious files" icon={Bug} help="Files the Wazuh VirusTotal integration flagged as malicious, grouped by SHA1" />
         {loading ? <Skeleton className="h-40" /> : <MaliciousFiles rows={data?.maliciousFiles ?? []} checks={data?.virusTotalChecks ?? 0} onLookup={runLookup} linkParams={time.linkParams} />}
       </section>
 

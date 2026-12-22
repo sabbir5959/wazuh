@@ -5,6 +5,7 @@ import { AlertTriangle, Boxes, Cpu, Network, Search, ShieldCheck } from 'lucide-
 import type { LucideIcon } from 'lucide-react';
 import { useApi } from '@/components/soc/use-api';
 import { timeAgo } from '@/lib/wazuh/priority';
+import { HelpTip } from '@/components/soc/help-tip';
 import type {
   AgentHotfixRow,
   AgentInventoryKind,
@@ -296,9 +297,9 @@ export function AgentInventory({ agentId, os }: { agentId: string; os?: string |
             </button>
           );
         })}
+        {/* What the chosen tab shows, behind a "?" so the row stays one line. */}
+        <HelpTip text={tab.hint} className="ml-0.5 self-center" />
       </div>
-
-      <p className="mt-2 text-sm text-slate-500">{tab.hint}</p>
 
       <label className="mt-3 flex items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
         <Search className="h-4 w-4 shrink-0 text-slate-500" />

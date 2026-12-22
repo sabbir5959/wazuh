@@ -12,6 +12,7 @@ import { PageFrame } from '@/components/soc/page-frame';
 import { TimeControls, formatTimeTick, usePageTime } from '@/components/soc/live-controls';
 import type { AlertRow } from '@/lib/wazuh/types';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
+import { HelpTip } from '@/components/soc/help-tip';
 
 type SeverityKey = 'critical' | 'high' | 'medium' | 'low';
 
@@ -80,12 +81,15 @@ function TechniqueChip({ id, onClick }: { id: string; onClick?: () => void }) {
   return onClick ? <button type="button" onClick={(event) => { event.stopPropagation(); onClick(); }} className={`${cls} hover:border-brand-500/40 hover:text-white`}>{id}</button> : <span className={cls}>{id}</span>;
 }
 
-function Panel({ title, subtitle, children, className = '', right }: { title: string; subtitle?: string; children: React.ReactNode; className?: string; right?: React.ReactNode }) {
+function Panel({ title, subtitle, help, children, className = '', right }: { title: string; subtitle?: string; help?: string; children: React.ReactNode; className?: string; right?: React.ReactNode }) {
   return (
     <div className={`rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel ${className}`}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-white">{title}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-white">{title}</h2>
+            {help ? <HelpTip text={help} /> : null}
+          </div>
           {subtitle ? <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p> : null}
         </div>
         {right}
@@ -205,7 +209,6 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
     <PageFrame
       eyebrow="Security Detection"
       title={eventsOnly ? 'MITRE ATT&CK Events' : 'MITRE ATT&CK'}
-      description="Wazuh alerts mapped to ATT&CK tactics and techniques — which attack stages are being seen, by which detections, on which hosts."
       actions={<div className="flex flex-col items-start gap-2 xl:items-end"><TimeControls time={time} refreshing={loading} /><div className="text-sm text-slate-500">Updated {state?.updatedAt ? new Date(state.updatedAt).toLocaleTimeString() : '—'}</div></div>}
     >
       <FilterBar fields={fields as never} />
@@ -256,7 +259,7 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
                 <MetricCard label="Affected agents" value={fmt(summary.affectedAgents)} icon={Monitor} accent="border-sky-500/30 bg-sky-500/10 text-sky-300" />
               </section>
 
-              <Panel title="Kill-chain coverage" subtitle="Alerts per ATT&CK tactic, in attack order. One alert can map to several tactics. Click a tactic to filter.">
+              <Panel title="Kill-chain coverage" help="Alerts per ATT&CK tactic, in attack order. One alert can map to several tactics. Click a tactic to filter.">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
                   {TACTICS.map((tactic) => {
                     const count = tacticCounts[tactic] ?? 0;
@@ -287,7 +290,7 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
                   </div>
                 </Panel>
 
-                <Panel title="Top techniques" subtitle="Click to filter by technique">
+                <Panel title="Top techniques" help="Click to filter by technique">
                   <div className="space-y-3">
                     {(() => {
                       const max = Math.max(1, ...summary.topTechniques.map((item) => item.count));
@@ -306,7 +309,7 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
               </section>
 
               <section className="grid gap-5 xl:grid-cols-[1.6fr_0.8fr]">
-                <Panel title="Detections" subtitle="ATT&CK alerts grouped by Wazuh rule, so each detection appears once. Click a row to see its events.">
+                <Panel title="Detections" help="ATT&CK alerts grouped by Wazuh rule, so each detection appears once. Click a row to see its events.">
                   <div className="overflow-auto">
                     <table className="min-w-full text-sm">
                       <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
@@ -334,7 +337,7 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
                   </div>
                 </Panel>
 
-                <Panel title="Top agents" subtitle="Hosts with the most ATT&CK alerts">
+                <Panel title="Top agents" help="Hosts with the most ATT&CK alerts">
                   <div className="space-y-3">
                     {(() => {
                       const max = Math.max(1, ...summary.topAgents.map((item) => item.count));
@@ -358,8 +361,7 @@ export function MitreDashboard({ eventsOnly = false }: { eventsOnly?: boolean })
           <section className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-white">Recent ATT&CK events</h2>
-                <p className="text-xs text-slate-500">Newest first. Pick a detection above or use the filters to narrow this list. Click a row for the full event.</p>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-white">Recent ATT&CK events<HelpTip text="Newest first. Pick a detection above or use the filters to narrow this list. Click a row for the full event." /></h2>
               </div>
               <div className="flex items-center gap-2 text-sm text-slate-400">
                 <span className="tabular-nums">{fmt(total === 0 ? 0 : (page - 1) * pageSize + 1)}–{fmt(Math.min(page * pageSize, total))} of {fmt(total)}</span>

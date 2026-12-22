@@ -13,7 +13,9 @@ import { LevelBadge } from '@/components/analysis/analysis-ui';
 import { CHART_COLORS, CHART_TOOLTIP_STYLE, STATUS_COLORS } from '@/lib/chart-theme';
 import { useMe } from '@/components/auth/session-context';
 import { STATUS_LABELS, type IncidentStatus } from '@/lib/wazuh/incident-types';
-import type { Report, ReportSection } from '@/lib/wazuh/report';
+import type { AlertSection, Report } from '@/lib/wazuh/report';
+import { sectionHasContent, skippedSections, type ReportSection } from '@/lib/wazuh/report-sections';
+import { HelpTip } from '@/components/soc/help-tip';
 
 type Payload = { status: 'connected' | 'demo' | 'error'; message?: string; updatedAt: string; org: { orgName: string; timezone: string }; report: Report | null };
 
@@ -54,10 +56,13 @@ export function useTimezoneFormat(timezone: string) {
   }, [timezone]);
 }
 
-function Section({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+function Section({ title, subtitle, help, children }: { title: string; subtitle?: string; help?: string; children: ReactNode }) {
   return (
     <section className="break-inside-avoid rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel print:shadow-none">
-      <h2 className="text-base font-semibold text-white">{title}</h2>
+      <div className="flex items-center gap-2">
+        <h2 className="text-base font-semibold text-white">{title}</h2>
+        {help ? <HelpTip text={help} className="print:hidden" /> : null}
+      </div>
       {subtitle ? <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p> : null}
       <div className="mt-4">{children}</div>
     </section>
@@ -120,6 +125,43 @@ function SeverityLegend() {
   );
 }
 
+/** One critical rule with the context that explains it. The log line stays open so it prints. */
+function CriticalRule({ rule, when }: { rule: AlertSection['criticalRules'][number]; when: (value: string | null) => string }) {
+  const chips = (items: Array<{ label: string; count?: number }>, mono = false) =>
+    items.length ? (
+      <div className="flex flex-wrap gap-1.5">
+        {items.map((item) => (
+          <span key={item.label} className={`inline-flex items-center gap-1 rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-xs text-slate-300 ${mono ? 'font-mono' : ''}`}>
+            {item.label}{item.count ? <span className="text-slate-500">{fmt(item.count)}</span> : null}
+          </span>
+        ))}
+      </div>
+    ) : <span className="text-xs text-slate-500">—</span>;
+
+  return (
+    <div className="rounded-md border border-white/10 bg-white/[0.02] p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <LevelBadge level={rule.level} />
+        <span className="font-medium text-slate-100">{rule.description}</span>
+        <Link href={`/alerts?${new URLSearchParams({ ruleId: rule.ruleId, from: 'now-7d', to: 'now' })}`} className="font-mono text-xs text-slate-500 hover:text-brand-200">rule {rule.ruleId}</Link>
+      </div>
+      <div className="mt-1 text-xs text-slate-400">
+        <span className="font-semibold tabular-nums text-slate-200">{fmt(rule.count)}</span> alerts{rule.firstSeen ? <> · first {when(rule.firstSeen)}</> : null} · last {when(rule.lastSeen)}
+      </div>
+      <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[110px_1fr]">
+        <dt className="text-xs text-slate-500">Agents</dt><dd>{chips(rule.agents.map((name) => ({ label: name })))}</dd>
+        {rule.sourceIps?.length ? <><dt className="text-xs text-slate-500">Source IPs</dt><dd>{chips(rule.sourceIps.map((item) => ({ label: item.name, count: item.count })), true)}</dd></> : null}
+        {rule.users?.length ? <><dt className="text-xs text-slate-500">Users</dt><dd>{chips(rule.users.map((item) => ({ label: item.name, count: item.count })))}</dd></> : null}
+        {rule.mitre?.length ? <><dt className="text-xs text-slate-500">MITRE</dt><dd>{chips(rule.mitre.map((label) => ({ label })))}</dd></> : null}
+        {rule.ruleGroups?.length ? <><dt className="text-xs text-slate-500">Rule groups</dt><dd>{chips(rule.ruleGroups.map((label) => ({ label })))}</dd></> : null}
+      </dl>
+      {rule.sampleLog ? (
+        <pre className="mt-3 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded border border-white/10 bg-slate-950/60 p-2 font-mono text-xs text-slate-300 print:max-h-none">{rule.sampleLog}</pre>
+      ) : null}
+    </div>
+  );
+}
+
 export const ALL_SECTIONS = new Set<ReportSection>(SECTIONS.map((item) => item.key));
 
 export function ReportBody({ report, show, org, title = 'Security Operations Report', preparedBy }: { report: Report; show: Set<ReportSection>; org: Payload['org']; title?: string; preparedBy?: string }) {
@@ -128,6 +170,10 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
   preparedBy ??= signedIn ?? '—';
   const alerts = report.alerts.ok ? report.alerts.data : null;
   const spanMs = Date.parse(report.window.end) - Date.parse(report.window.start);
+  // What you read here is what the PDF and the email carry: a section with nothing in it is left
+  // out of both, and the one line at the end says which, so nothing looks accidentally missing.
+  const has = (section: ReportSection) => show.has(section) && sectionHasContent(report, section);
+  const left = skippedSections(report, show);
 
   return (
     <div className="space-y-5">
@@ -142,8 +188,8 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
         </div>
       </header>
 
-      {show.has('summary') ? (
-        <Section title="Executive summary" subtitle="Compared with the previous period of the same length.">
+      {has('summary') ? (
+        <Section title="Executive summary" help="Compared with the previous period of the same length.">
           {alerts ? (
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
               <Stat label="Total alerts" value={fmt(alerts.total)} hint={alerts.changePct == null ? 'no previous data' : `${alerts.changePct > 0 ? '+' : ''}${alerts.changePct}% vs ${fmt(alerts.prevTotal)}`} />
@@ -165,7 +211,7 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
         </Section>
       ) : null}
 
-      {show.has('alerts') ? (
+      {has('alerts') ? (
         <Section title="Alert trend" subtitle={alerts ? `Alerts per ${alerts.intervalLabel}, by severity` : undefined}>
           {alerts ? (
             <>
@@ -202,10 +248,10 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
         </Section>
       ) : null}
 
-      {show.has('rules') ? (
-        <Section title="Top rules" subtitle="The rules that produced the most alerts, and every critical (level 12+) rule that fired.">
+      {has('rules') ? (
+        <Section title="Top rules" help="The rules that produced the most alerts, and every critical (level 12+) rule that fired.">
           {alerts ? (
-            <div className="grid gap-5 xl:grid-cols-2">
+            <div className="space-y-5">
               <Table
                 head={[{ label: 'Rule' }, { label: 'Level' }, { label: 'Agents', right: true }, { label: 'Alerts', right: true }]}
                 rows={alerts.topRules.map((rule) => [
@@ -215,23 +261,19 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
                   <BarCell key="c" value={rule.count} max={alerts.topRules[0]?.count ?? 0} />
                 ])}
               />
-              <Table
-                empty="No critical alerts in this period."
-                head={[{ label: 'Critical rule' }, { label: 'Agents' }, { label: 'Last seen' }, { label: 'Alerts', right: true }]}
-                rows={alerts.criticalRules.map((rule) => [
-                  <div key="r"><div className="text-slate-200">{rule.description}</div><div className="font-mono text-xs text-slate-500">{rule.ruleId} · L{rule.level}</div></div>,
-                  <span key="a" className="text-xs">{rule.agents.join(', ')}</span>,
-                  <span key="t" className="whitespace-nowrap text-xs">{when(rule.lastSeen)}</span>,
-                  <span key="c" className="tabular-nums text-slate-200">{fmt(rule.count)}</span>
-                ])}
-              />
+              <div className="space-y-3 border-t border-white/10 pt-4">
+                <div className="text-sm font-medium text-slate-200">Critical rules <span className="font-normal text-slate-500">· who, where and when. The log line is the most recent example.</span></div>
+                {alerts.criticalRules.length ? alerts.criticalRules.map((rule) => (
+                  <CriticalRule key={rule.ruleId} rule={rule} when={when} />
+                )) : <div className="text-sm text-slate-500">No critical alerts in this period.</div>}
+              </div>
             </div>
           ) : <Unavailable text={report.alerts.ok ? '' : report.alerts.error} />}
         </Section>
       ) : null}
 
-      {show.has('agents') ? (
-        <Section title="Agents" subtitle="Agents with the most alerts, and current agent connectivity.">
+      {has('agents') ? (
+        <Section title="Agents" help="Agents with the most alerts, and current agent connectivity.">
           <div className="grid gap-5 xl:grid-cols-[2fr_1fr]">
             {alerts ? (
               <Table
@@ -259,8 +301,8 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
         </Section>
       ) : null}
 
-      {show.has('sources') ? (
-        <Section title="Top source IPs" subtitle="Where alert traffic came from; check unknown addresses on the Threat Intelligence page.">
+      {has('sources') ? (
+        <Section title="Top source IPs" help="Where alert traffic came from; check unknown addresses on the Threat Intelligence page.">
           {alerts ? (
             <Table
               head={[{ label: 'Source IP' }, { label: 'Highest level' }, { label: 'Blocked', right: true }, { label: 'Alerts', right: true }]}
@@ -275,8 +317,8 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
         </Section>
       ) : null}
 
-      {show.has('mitre') ? (
-        <Section title="MITRE ATT&CK" subtitle="Tactics and techniques mapped by Wazuh rules in this period.">
+      {has('mitre') ? (
+        <Section title="MITRE ATT&CK" help="Tactics and techniques mapped by Wazuh rules in this period.">
           {alerts ? (
             <div className="grid gap-5 xl:grid-cols-2">
               <Table head={[{ label: 'Tactic' }, { label: 'Alerts', right: true }]} rows={alerts.tactics.map((item) => [<span key="t" className="text-slate-200">{item.name}</span>, <BarCell key="c" value={item.count} max={alerts.tactics[0]?.count ?? 0} color={CHART_COLORS.navy} />])} />
@@ -286,8 +328,8 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
         </Section>
       ) : null}
 
-      {show.has('incidents') ? (
-        <Section title="Incidents" subtitle="Opened and closed in this period; the open list is as of now.">
+      {has('incidents') ? (
+        <Section title="Incidents" help="Opened and closed in this period; the open list is as of now.">
           {report.incidents.ok ? (
             <>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -315,8 +357,8 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
         </Section>
       ) : null}
 
-      {show.has('vulnerabilities') ? (
-        <Section title="Vulnerabilities" subtitle="Current inventory from the last Wazuh scan, not limited to the report period.">
+      {has('vulnerabilities') ? (
+        <Section title="Vulnerabilities" help="Current inventory from the last Wazuh scan, not limited to the report period.">
           {report.vulnerabilities.ok ? (
             <>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -340,8 +382,8 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
         </Section>
       ) : null}
 
-      {show.has('fim') ? (
-        <Section title="File integrity monitoring" subtitle="Files added, changed or deleted on monitored paths.">
+      {has('fim') ? (
+        <Section title="File integrity monitoring" help="Files added, changed or deleted on monitored paths.">
           {alerts ? (
             alerts.fim.total ? (
               <div className="grid gap-5 lg:grid-cols-[1fr_2fr_2fr]">
@@ -354,8 +396,8 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
         </Section>
       ) : null}
 
-      {show.has('noise') ? (
-        <Section title="Noise" subtitle="High-volume, low-value rules that could be tuned. Details on the Noise Analysis page.">
+      {has('noise') ? (
+        <Section title="Noise" help="High-volume, low-value rules that could be tuned. Details on the Noise Analysis page.">
           {report.noise.ok ? (
             report.noise.data.candidates.length ? (
               <>
@@ -377,6 +419,10 @@ export function ReportBody({ report, show, org, title = 'Security Operations Rep
             ) : <Unavailable text="No noisy rules found in this period." />
           ) : <Unavailable text={report.noise.error} />}
         </Section>
+      ) : null}
+
+      {left.length ? (
+        <p className="text-xs text-slate-500">Left out because there was nothing to report: {left.join(' · ')}.</p>
       ) : null}
     </div>
   );
@@ -498,7 +544,6 @@ export function ReportsPage() {
       eyebrow="Reporting"
       title="Reports"
       hideHeaderInPrint
-      description="Build a SOC report for any period: alert trend, top rules and agents, incidents, vulnerabilities and noise. Pick the period, choose what goes in, then print it or save it to the archive."
       actions={
         <div className="flex flex-col items-start gap-2 print:hidden xl:items-end">
           <TimeControls time={time} refreshing={loading} />

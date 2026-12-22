@@ -4,7 +4,7 @@ import { isClosedStatus } from './incident-types';
 import { getAgentsSummary } from './manager-client';
 import { getVulnerabilityModuleData } from './module-analytics';
 import { DENY_CLAUSE } from './network-analytics';
-import { normalizeFilters, SOURCE_IP_FIELDS } from './query-builder';
+import { normalizeFilters, SOURCE_IP_FIELDS, USER_FIELDS } from './query-builder';
 import { getNoiseReport } from './rule-analytics';
 import { histogramFor, windowOrDefault, type TimeWindow } from './time-window';
 
@@ -16,8 +16,7 @@ import { alertsSearchPath } from './indices';
 type Bucket = { key?: string | number; key_as_string?: string; doc_count?: number; [name: string]: any };
 type SearchResponse = { aggregations?: Record<string, any> };
 
-export const REPORT_SECTIONS = ['summary', 'alerts', 'rules', 'agents', 'sources', 'mitre', 'incidents', 'vulnerabilities', 'fim', 'noise'] as const;
-export type ReportSection = (typeof REPORT_SECTIONS)[number];
+export { REPORT_SECTIONS, type ReportSection } from './report-sections';
 
 type Part<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -36,7 +35,21 @@ export type AlertSection = {
   intervalLabel: string;
   timeline: Array<{ time: string } & SeverityCounts>;
   topRules: Array<{ ruleId: string; description: string; level: number; count: number; agents: number }>;
-  criticalRules: Array<{ ruleId: string; description: string; level: number; count: number; agents: string[]; lastSeen: string | null }>;
+  criticalRules: Array<{
+    ruleId: string;
+    description: string;
+    level: number;
+    count: number;
+    agents: string[];
+    lastSeen: string | null;
+    /** Added after the first release: reports saved before it do not carry these. */
+    firstSeen?: string | null;
+    sourceIps?: Array<{ name: string; count: number }>;
+    users?: Array<{ name: string; count: number }>;
+    mitre?: string[];
+    ruleGroups?: string[];
+    sampleLog?: string;
+  }>;
   topAgents: Array<{ agent: string; count: number; critical: number; high: number }>;
   topSources: Array<{ ip: string; count: number; maxLevel: number; blocked: number }>;
   tactics: Array<{ name: string; count: number }>;
@@ -98,6 +111,27 @@ function techniqueName(bucket: Bucket, id: string) {
   return names[ids.indexOf(id)] ?? id;
 }
 
+/** "T1059 Command and Scripting Interpreter" when the sample carries the name, else the bare id. */
+function techniqueLabel(mitre: { id?: unknown; technique?: unknown } | undefined, id: string) {
+  const ids = ([] as unknown[]).concat(mitre?.id ?? []).map(String);
+  const names = ([] as unknown[]).concat(mitre?.technique ?? []).map(String);
+  const name = names[ids.indexOf(id)];
+  return name ? `${id} ${name}` : id;
+}
+
+/** The same term collected under several decoder-specific field names, folded into one list. */
+function mergedTerms(bucket: Bucket, prefix: string, count: number) {
+  const out = new Map<string, number>();
+  for (let index = 0; index < count; index += 1) {
+    for (const item of buckets(bucket[`${prefix}_${index}`])) {
+      const name = String(item.key);
+      if (!name || name === 'N/A') continue;
+      out.set(name, (out.get(name) ?? 0) + (item.doc_count ?? 0));
+    }
+  }
+  return [...out.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, value]) => ({ name, count: value }));
+}
+
 async function settle<T>(work: () => Promise<T>, label: string): Promise<Part<T>> {
   try {
     return { ok: true, data: await work() };
@@ -133,6 +167,9 @@ async function alertSection(start: string, end: string, prevStart: string): Prom
             terms: { field: 'rule.id', size: 10 },
             aggs: { level: { max: { field: 'rule.level' } }, description: { terms: { field: 'rule.description', size: 1 } }, agents: { cardinality: { field: 'agent.id' } } }
           },
+          // A critical rule is the part of the report a senior actually reads, so each one is
+          // collected with the context that explains it: who, where, which account, which ATT&CK
+          // technique, and the most recent raw log line.
           critical: {
             filter: { range: { 'rule.level': { gte: 12 } } },
             aggs: {
@@ -141,8 +178,15 @@ async function alertSection(start: string, end: string, prevStart: string): Prom
                 aggs: {
                   level: { max: { field: 'rule.level' } },
                   description: { terms: { field: 'rule.description', size: 1 } },
-                  agents: { terms: { field: 'agent.name', size: 5 } },
-                  last_seen: { max: { field: 'timestamp' } }
+                  agents: { terms: { field: 'agent.name', size: 8 } },
+                  first_seen: { min: { field: 'timestamp' } },
+                  last_seen: { max: { field: 'timestamp' } },
+                  rule_groups: { terms: { field: 'rule.groups', size: 6 } },
+                  tactics: { terms: { field: 'rule.mitre.tactic', size: 4 } },
+                  crit_techniques: { terms: { field: 'rule.mitre.id', size: 4 } },
+                  ...Object.fromEntries(SOURCE_IP_FIELDS.map((field, index) => [`csrc_${index}`, { terms: { field, size: 6 } }])),
+                  ...Object.fromEntries(USER_FIELDS.map((field, index) => [`cuser_${index}`, { terms: { field, size: 6 } }])),
+                  latest: { top_hits: { size: 1, sort: [{ timestamp: { order: 'desc' } }], _source: { includes: ['full_log', 'rule.mitre'] } } }
                 }
               }
             }
@@ -199,14 +243,24 @@ async function alertSection(start: string, end: string, prevStart: string): Prom
       count: bucket.doc_count ?? 0,
       agents: bucket.agents?.value ?? 0
     })),
-    criticalRules: buckets(cur.critical?.rules).map((bucket) => ({
-      ruleId: String(bucket.key),
-      description: first(bucket.description) || `Rule ${bucket.key}`,
-      level: Number(bucket.level?.value ?? 0),
-      count: bucket.doc_count ?? 0,
-      agents: buckets(bucket.agents).map((item) => String(item.key)),
-      lastSeen: bucket.last_seen?.value_as_string ?? null
-    })),
+    criticalRules: buckets(cur.critical?.rules).map((bucket) => {
+      const latest = bucket.latest?.hits?.hits?.[0]?._source ?? {};
+      const techniques = buckets(bucket.crit_techniques).map((item) => String(item.key));
+      return {
+        ruleId: String(bucket.key),
+        description: first(bucket.description) || `Rule ${bucket.key}`,
+        level: Number(bucket.level?.value ?? 0),
+        count: bucket.doc_count ?? 0,
+        agents: buckets(bucket.agents).map((item) => String(item.key)),
+        firstSeen: bucket.first_seen?.value_as_string ?? null,
+        lastSeen: bucket.last_seen?.value_as_string ?? null,
+        sourceIps: mergedTerms(bucket, 'csrc', SOURCE_IP_FIELDS.length),
+        users: mergedTerms(bucket, 'cuser', USER_FIELDS.length),
+        mitre: [...buckets(bucket.tactics).map((item) => String(item.key)), ...techniques.map((id) => techniqueLabel(latest.rule?.mitre, id))],
+        ruleGroups: buckets(bucket.rule_groups).map((item) => String(item.key)),
+        sampleLog: String(latest.full_log ?? '').slice(0, 1200)
+      };
+    }),
     topAgents: buckets(cur.agents).map((bucket) => ({ agent: String(bucket.key), count: bucket.doc_count ?? 0, critical: bucket.critical?.doc_count ?? 0, high: bucket.high?.doc_count ?? 0 })),
     topSources: [...sources.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 10).map(([ip, value]) => ({ ip, ...value })),
     tactics: buckets(cur.tactics).map((bucket) => ({ name: String(bucket.key), count: bucket.doc_count ?? 0 })),

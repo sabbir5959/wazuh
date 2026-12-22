@@ -14,7 +14,6 @@ export function ModulePlaceholder({ title, description, primaryLink, bullets = [
     <PageFrame
       eyebrow="SOC Dashboard"
       title={title}
-      description={description}
       actions={
         <div className="rounded-lg border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-400">
           <div className="flex items-center gap-2 text-sm text-brand-300">
@@ -34,9 +33,7 @@ export function ModulePlaceholder({ title, description, primaryLink, bullets = [
       <section className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="rounded-lg border border-white/10 bg-surface/90 p-5 shadow-panel">
           <div className="text-base font-semibold text-white">Module scaffold</div>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
-            This page route is now dedicated to {title}. The data-backed implementation will be layered in on top of this route without changing the shell or the navigation model.
-          </p>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">{description}</p>
           {bullets.length > 0 ? (
             <ul className="mt-4 space-y-2 text-sm text-slate-300">
               {bullets.map((item) => (

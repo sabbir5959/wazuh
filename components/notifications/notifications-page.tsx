@@ -1,46 +1,148 @@
 "use client";
 
-import { useEffect, useState } from 'react';
-import { CheckCircle2, ChevronDown, Loader2, Mail, MessageSquare, Save, Send, XCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Activity, BellRing, CheckCircle2, ChevronLeft, ChevronRight, Clock, Plug, Plus, TriangleAlert, X, XCircle } from 'lucide-react';
+import { MetricCard } from '@/components/soc/metric-card';
 import { PageFrame } from '@/components/soc/page-frame';
 import { useApi } from '@/components/soc/use-api';
-import { timeAgo } from '@/lib/wazuh/priority';
+import { useMe } from '@/components/auth/session-context';
+import {
+  INTEGRATIONS,
+  findIntegration,
+  newConnection,
+  type IntegrationDef,
+  type PublicConnection
+} from '@/lib/wazuh/integration-catalog';
 import type { DeliveryLogEntry } from '@/lib/wazuh/notification-settings';
+import { timeAgo } from '@/lib/wazuh/priority';
+import { IntegrationDrawer, type EstimateRow } from './integration-drawer';
+import { ICONS, StatusBadge, TONES, conditionSummary, statusOf, type Server } from './integration-ui';
+import { HelpTip } from '@/components/soc/help-tip';
 
-type Estimate = Array<{ level: number; groups: number; alerts: number; top: Array<{ ruleId: string; description: string; agent: string; count: number; level: number }> }>;
+// Where Wazuh alerts are forwarded. A team can have as many destinations as it needs — three
+// Discord channels, two Slack workspaces, a syslog collector — and each one only receives the rules
+// it was asked for. The fields behind a connection are the ones a Wazuh manager takes in
+// ossec.conf, so a setting here can be found again in the manager's configuration.
 
 type Payload = {
   status: 'connected' | 'error';
   message?: string;
-  settings: {
-    discord: { enabled: boolean; mention: string; configured: boolean; webhookMasked: string };
-    minLevel: number;
-    cooldownMinutes: number;
-    mutedRules: string[];
-    updatedAt: string | null;
-    updatedBy: string | null;
-  };
+  connections: PublicConnection[];
   state: { lastCheckedAt: string | null; log: DeliveryLogEntry[] };
-  estimate: Estimate | null;
+  estimate: Array<EstimateRow & { top: Array<{ ruleId: string; description: string; agent: string; count: number; level: number }> }> | null;
+  server: Server;
 };
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
-const FIELD = 'mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40';
-const LEVELS = [
-  { value: 10, label: 'Level 10+ — high and critical' },
-  { value: 12, label: 'Level 12+ — critical (recommended)' },
-  { value: 14, label: 'Level 14+ — severe critical only' },
-  { value: 15, label: 'Level 15 — maximum only' }
-];
-const COOLDOWNS = [15, 30, 60, 120, 240];
 
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+// The log keeps the last 60 deliveries. Showing all of them would stretch the page far past the
+// panel beside it, so it is read a page at a time and the section keeps the same height throughout.
+const LOG_PAGE_SIZE = 6;
+
+const PAGER_BUTTON =
+  'inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-white/20 hover:text-white disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:text-slate-600 disabled:hover:border-white/[0.06] disabled:hover:text-slate-600';
+
+const PICKER_SECTIONS: Array<{ title: string; blurb: string; kinds: IntegrationDef['kind'][] }> = [
+  {
+    title: 'Integrations',
+    blurb: 'Built-in ones ship with the Wazuh manager; custom ones are the integration scripts Wazuh documents.',
+    kinds: ['official', 'custom']
+  },
+  { title: 'Alert outputs', blurb: "The manager's own alert outputs: people by email, or another log server or SIEM.", kinds: ['output'] }
+];
+
+/** One destination the team has set up. */
+function ConnectionCard({ connection, server, onOpen }: { connection: PublicConnection; server: Server; onOpen: () => void }) {
+  const def = findIntegration(connection.type);
+  if (!def) return null;
+  const Icon = ICONS[def.icon];
+  const status = statusOf(def, connection, server);
   return (
-    <div className="flex gap-3">
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-brand-500/40 bg-brand-500/10 text-xs font-semibold text-brand-200">{n}</span>
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-white">{title}</div>
-        <div className="mt-1 text-sm text-slate-400">{children}</div>
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`flex min-w-0 flex-col gap-3 rounded-lg border p-4 text-left shadow-panel transition hover:border-brand-500/40 hover:bg-white/[0.04] ${
+        status === 'on' ? 'border-emerald-500/25 bg-surface' : 'border-white/10 bg-surface/90'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <span className={`rounded-md border p-2.5 ${TONES[def.tone]}`}><Icon className="h-5 w-5" /></span>
+        <StatusBadge status={status} label={status === 'blocked' ? 'Needs SMTP' : undefined} />
+      </div>
+      <div className="min-w-0">
+        <h3 className="truncate text-sm font-semibold text-white">{connection.name}</h3>
+        <p className="mt-0.5 text-xs text-slate-500">
+          {def.name} <code className="font-mono text-[11px] text-slate-600">{def.configName}</code>
+          {connection.template ? <span className="ml-1 text-brand-300">· custom format</span> : null}
+        </p>
+      </div>
+      <div className="mt-auto border-t border-white/[0.06] pt-2.5 text-[11px] text-slate-500">
+        {connection.blockedBy ? (
+          <span className="text-yellow-200">{connection.blockedBy}</span>
+        ) : (
+          <>
+            {/* Ready but switched off reads as a mistake otherwise: say so rather than only "Off". */}
+            {status === 'off' ? <span className="text-slate-400">Switched off · </span> : null}
+            {conditionSummary(connection)}
+          </>
+        )}
+      </div>
+    </button>
+  );
+}
+
+/** The "add a connection" picker: every destination this dashboard can forward to. */
+function TypePicker({ server, onPick, onClose }: { server: Server; onPick: (def: IntegrationDef) => void; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/60 p-4 backdrop-blur-sm sm:p-8" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label="Add a connection"
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-4xl rounded-lg border border-white/10 bg-surface shadow-panel"
+      >
+        <header className="flex items-start justify-between gap-4 border-b border-white/10 p-5">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold text-white">Add a connection<HelpTip text="Pick where the alerts should go. You can add more than one of any of them." /></h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-md border border-white/10 bg-white/[0.03] p-2 text-slate-200 hover:bg-white/[0.06]">
+            <X className="h-5 w-5" />
+          </button>
+        </header>
+        <div className="space-y-5 p-5">
+          {PICKER_SECTIONS.map((section) => (
+            <section key={section.title} className="space-y-3">
+              <div>
+                <h3 className="text-sm font-semibold text-white">{section.title}</h3>
+                <p className="text-xs text-slate-500">{section.blurb}</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {INTEGRATIONS.filter((def) => section.kinds.includes(def.kind)).map((def) => {
+                  const Icon = ICONS[def.icon];
+                  const unavailable = def.requiresServer === 'smtp' && !server.smtp;
+                  return (
+                    <button
+                      key={def.id}
+                      type="button"
+                      onClick={() => onPick(def)}
+                      className="flex min-w-0 flex-col gap-2 rounded-lg border border-white/10 bg-white/[0.02] p-4 text-left transition hover:border-brand-500/40 hover:bg-white/[0.06]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`rounded-md border p-2 ${TONES[def.tone]}`}><Icon className="h-4 w-4" /></span>
+                        {unavailable ? <StatusBadge status="blocked" label="Needs SMTP" /> : null}
+                      </div>
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span className="text-sm font-semibold text-white">{def.name}</span>
+                        <code className="font-mono text-[11px] text-slate-600">{def.configName}</code>
+                      </div>
+                      <p className="text-xs leading-5 text-slate-500">{def.summary}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -49,203 +151,283 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 export function NotificationsPage() {
   const [tick, setTick] = useState(0);
   const { data, initialLoading, error } = useApi<Payload>('/api/notifications', tick);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ def: IntegrationDef; connection: PublicConnection } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [logPage, setLogPage] = useState(0);
+  const canEdit = useMe().can('notifications', 'edit');
 
-  const [enabled, setEnabled] = useState(false);
-  const [webhook, setWebhook] = useState('');
-  const [mention, setMention] = useState('');
-  const [minLevel, setMinLevel] = useState(12);
-  const [cooldown, setCooldown] = useState(30);
-  const [muted, setMuted] = useState('');
-  const [busy, setBusy] = useState<'save' | 'test' | null>(null);
-  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
-  const [showHelp, setShowHelp] = useState(false);
+  const server = data?.server ?? { smtp: false, indexer: false };
+  const connections = useMemo(() => data?.connections ?? [], [data?.connections]);
+  const log = data?.state.log ?? [];
 
-  // Load saved values into the form once (and again after a save).
-  useEffect(() => {
-    if (!data?.settings) return;
-    const s = data.settings;
-    setEnabled(s.discord.enabled);
-    setMention(s.discord.mention.replace(/^<@&(\d+)>$/, '$1'));
-    setMinLevel(s.minLevel);
-    setCooldown(s.cooldownMinutes);
-    setMuted(s.mutedRules.join(', '));
-    setWebhook('');
-    setShowHelp(!s.discord.configured);
-  }, [data?.settings]);
+  const counts = useMemo(() => {
+    const day = Date.now() - 86_400_000;
+    const recent = log.filter((entry) => Date.parse(entry.at) >= day);
+    return {
+      delivering: connections.filter((item) => item.enabled && !item.blockedBy).length,
+      needSetup: connections.filter((item) => item.blockedBy).length,
+      sent: recent.filter((entry) => entry.ok).length,
+      failed: recent.filter((entry) => !entry.ok).length
+    };
+  }, [connections, log]);
 
-  const settings = data?.settings;
-  const estimate = data?.estimate?.find((row) => row.level === minLevel) ?? null;
+  // A refresh can shorten the log (it is capped at 60), so never leave the reader on a page that is
+  // no longer there.
+  const logPages = Math.max(1, Math.ceil(log.length / LOG_PAGE_SIZE));
+  const page = Math.min(logPage, logPages - 1);
+  const pageStart = page * LOG_PAGE_SIZE;
+  const pageLog = log.slice(pageStart, pageStart + LOG_PAGE_SIZE);
 
-  const request = async (kind: 'save' | 'test') => {
-    setBusy(kind);
-    setMessage(null);
-    try {
-      const response = await fetch(kind === 'save' ? '/api/notifications' : '/api/notifications/test', {
-        method: kind === 'save' ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(kind === 'save'
-          ? { discord: { enabled, webhookUrl: webhook, mention }, minLevel, cooldownMinutes: cooldown, mutedRules: muted.split(/[\s,]+/).filter(Boolean) }
-          : { webhookUrl: webhook })
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(payload?.message || `Request failed (${response.status})`);
-      setMessage({ tone: 'ok', text: kind === 'save' ? (enabled ? 'Saved. Discord delivery is on; new alerts are checked every minute.' : 'Saved. Discord delivery is off.') : 'Test message sent. Check your Discord channel.' });
-      setTick((value) => value + 1);
-    } catch (reason) {
-      setMessage({ tone: 'error', text: reason instanceof Error ? reason.message : 'Request failed' });
-    } finally {
-      setBusy(null);
-    }
+  const open = openId ? connections.find((item) => item.id === openId) : null;
+  const openDef = open ? findIntegration(open.type) : null;
+
+  /** A connection that exists only in the browser until it is saved. */
+  const startDraft = (def: IntegrationDef) => {
+    const blank = newConnection(def, 'new');
+    const { settings, ...rest } = blank;
+    setPicking(false);
+    setOpenId(null);
+    setDraft({
+      def,
+      connection: {
+        ...rest,
+        settings: Object.fromEntries(def.fields.filter((field) => field.kind !== 'secret').map((field) => [field.key, settings[field.key] ?? ''])),
+        secrets: Object.fromEntries(def.fields.filter((field) => field.kind === 'secret').map((field) => [field.key, { configured: false, masked: '' }])),
+        ready: false,
+        blockedBy: 'Not set up yet'
+      }
+    });
   };
 
-  const active = Boolean(settings?.discord.enabled && settings.discord.configured);
+  const refresh = () => setTick((value) => value + 1);
 
   return (
     <PageFrame
       eyebrow="Response"
       title="Notifications"
-      description="Send critical Wazuh alerts to your team's Discord channel. The dashboard checks for new alerts every minute."
+      help="Each connection receives only the rules you name. Alerts are grouped by rule and agent, so a noisy rule is one message and not a hundred. The dashboard sends them itself — nothing changes on the Wazuh manager."
       actions={
-        settings ? (
-          <div className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${active ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>
-            <span className={`h-2 w-2 rounded-full ${active ? 'bg-emerald-400' : 'bg-slate-500'}`} />
-            {active ? `Delivering to Discord${data?.state.lastCheckedAt ? ` · checked ${timeAgo(data.state.lastCheckedAt)}` : ''}` : 'Delivery is off'}
+        data ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-slate-400">
+              <Clock className="h-4 w-4 text-slate-500" />
+              {counts.delivering
+                ? <>Delivering to {counts.delivering} connection{counts.delivering === 1 ? '' : 's'}{data.state.lastCheckedAt ? ` · checked ${timeAgo(data.state.lastCheckedAt)}` : ''}</>
+                : 'Nothing is being forwarded yet'}
+            </div>
+            {canEdit ? (
+              <button type="button" onClick={() => setPicking(true)} className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
+                <Plus className="h-4 w-4" /> Add connection
+              </button>
+            ) : null}
           </div>
         ) : null
       }
     >
-      {error || data?.status === 'error' ? <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error ?? data?.message}</div> : null}
-      {initialLoading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading notification settings…</div> : null}
+      {error || data?.status === 'error' ? (
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error ?? data?.message}</div>
+      ) : null}
+      {initialLoading ? <div className="rounded-lg border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">Loading connections…</div> : null}
 
-      {settings ? (
-        <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="min-w-0 space-y-5">
-            {/* Discord channel */}
-            <div className={PANEL}>
-              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="rounded-md border border-indigo-400/30 bg-indigo-500/10 p-2 text-indigo-300"><MessageSquare className="h-5 w-5" /></span>
-                  <div>
-                    <h2 className="text-base font-semibold text-white">Discord</h2>
-                    <p className="text-xs text-slate-500">{settings.discord.configured ? `Webhook saved: ${settings.discord.webhookMasked}` : 'No webhook saved yet'}</p>
-                  </div>
-                </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-300">
-                  <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} className="h-4 w-4 accent-brand-500" />
-                  Send alerts to Discord
-                </label>
+      {data ? (
+        <>
+          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard
+              label="Delivering"
+              value={counts.delivering}
+              hint={`${connections.length} connection${connections.length === 1 ? '' : 's'} set up${counts.needSetup ? `, ${counts.needSetup} unfinished` : ''}`}
+              icon={BellRing}
+            />
+            <MetricCard label="Sent (24h)" value={counts.sent} hint="Messages this dashboard pushed out" icon={Activity} accent="border-emerald-500/20 bg-emerald-500/10 text-emerald-200" />
+            <MetricCard
+              label="Failed (24h)"
+              value={counts.failed}
+              hint={counts.failed ? 'Open the connection to see why' : 'No delivery errors'}
+              icon={counts.failed ? TriangleAlert : CheckCircle2}
+              accent={counts.failed ? 'border-red-500/20 bg-red-500/10 text-red-200' : 'border-white/10 bg-white/[0.04] text-slate-300'}
+            />
+            <MetricCard
+              label="Alert source"
+              value={server.indexer ? 'Indexer' : 'Not set up'}
+              hint={server.indexer ? 'Alerts are read from the Wazuh indexer' : 'Set the indexer up to forward alerts'}
+              icon={Plug}
+              accent={server.indexer ? 'border-sky-500/20 bg-sky-500/10 text-sky-200' : 'border-yellow-500/20 bg-yellow-500/10 text-yellow-200'}
+            />
+          </section>
+
+          {/* A connection that cannot send is only worth flagging to someone who can finish it. */}
+          {counts.needSetup && canEdit ? (
+            <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
+              {counts.needSetup} connection{counts.needSetup === 1 ? ' is' : 's are'} not sending yet
+              {' — '}
+              {connections.filter((item) => item.blockedBy).map((item) => item.name).join(', ')}.
+              {' '}Open {counts.needSetup === 1 ? 'it' : 'them'} and name the rules that should go there.
+            </div>
+          ) : null}
+
+          {!server.indexer ? (
+            <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
+              This dashboard cannot reach the Wazuh indexer, so there are no alerts to forward yet. Connections can still be set up and tested.
+            </div>
+          ) : null}
+
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-base font-semibold text-white">Connections</h2>
+              <span className="text-xs text-slate-500">{counts.delivering} of {connections.length} delivering</span>
+            </div>
+            {connections.length ? (
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {connections.map((connection) => (
+                  <ConnectionCard key={connection.id} connection={connection} server={server} onOpen={() => { setDraft(null); setOpenId(connection.id); }} />
+                ))}
               </div>
+            ) : (
+              <div className="rounded-lg border border-white/10 bg-surface/90 p-6 shadow-panel">
+                <div className="text-base font-semibold text-white">No connections yet</div>
+                <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
+                  Nothing is being forwarded. Add a destination — Slack, Discord, PagerDuty, Teams, Telegram, a webhook, email or syslog — then name the Wazuh rules it should receive.
+                </p>
+                {canEdit ? (
+                  <button type="button" onClick={() => setPicking(true)} className="mt-4 inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
+                    <Plus className="h-4 w-4" /> Add your first connection
+                  </button>
+                ) : null}
+              </div>
+            )}
+          </section>
 
-              <button type="button" onClick={() => setShowHelp((value) => !value)} className="mb-3 inline-flex items-center gap-1 text-sm text-brand-300 hover:text-brand-200">
-                <ChevronDown className={`h-4 w-4 transition ${showHelp ? 'rotate-180' : ''}`} /> How to get a webhook URL
-              </button>
-              {showHelp ? (
-                <div className="mb-4 space-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4">
-                  <Step n={1} title="Open the channel settings">In Discord, hover the channel that should receive alerts (e.g. #soc-alerts) and click the gear icon (Edit Channel). You need the Manage Webhooks permission.</Step>
-                  <Step n={2} title="Create a webhook">Go to Integrations → Webhooks → New Webhook. Name it e.g. &ldquo;Wazuh SOC&rdquo;.</Step>
-                  <Step n={3} title="Copy the URL and paste it below">Click &ldquo;Copy Webhook URL&rdquo;, paste it here, press Send test, then Save. Treat the URL like a password: anyone with it can post to the channel.</Step>
-                </div>
-              ) : null}
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="block text-sm text-slate-400 md:col-span-2">
-                  Webhook URL {settings.discord.configured ? <span className="text-slate-600">(leave empty to keep the saved one)</span> : null}
-                  <input value={webhook} onChange={(event) => setWebhook(event.target.value)} type="password" autoComplete="off" placeholder={settings.discord.configured ? settings.discord.webhookMasked : 'https://discord.com/api/webhooks/…'} className={`${FIELD} font-mono`} />
-                </label>
-                <label className="block text-sm text-slate-400">
-                  Ping <span className="text-slate-600">(optional)</span>
-                  <input value={mention} onChange={(event) => setMention(event.target.value)} placeholder="@here, or a role ID" className={FIELD} />
-                  <span className="mt-1 block text-xs text-slate-600">Role ID: Server Settings → Roles → right-click role → Copy Role ID.</span>
-                </label>
-                <div className="flex items-end">
-                  <button type="button" disabled={busy !== null || (!webhook.trim() && !settings.discord.configured)} onClick={() => void request('test')} className="inline-flex items-center gap-2 rounded-md border border-white/10 px-4 py-2.5 text-sm text-slate-200 hover:bg-white/[0.06] disabled:opacity-50">
-                    {busy === 'test' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Send test message
+          <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+            {/* Delivery log */}
+            <div className={`${PANEL} flex flex-col`}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                <h2 className="text-base font-semibold text-white">Delivery log</h2>
+                <p className="text-xs text-slate-500">
+                  {log.length === 0 ? 'Newest first.' : `${pageStart + 1}\u2013${pageStart + pageLog.length} of ${log.length}, newest first.`}
+                </p>
+              </div>
+              {/* A fixed height, so moving between pages never makes the page below jump. */}
+              <ul className="mt-4 flex-1 space-y-3 xl:min-h-[20.5rem]">
+                {log.length === 0 ? <li className="text-sm text-slate-500">Nothing has been sent yet.</li> : null}
+                {pageLog.map((entry, index) => {
+                  const def = findIntegration(entry.type ?? '');
+                  const Icon = def ? ICONS[def.icon] : Plug;
+                  return (
+                    <li key={`${entry.at}-${pageStart + index}`} className="flex gap-2.5 text-sm">
+                      {entry.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-slate-200">{entry.summary}</div>
+                        {entry.error ? <div className="text-xs text-red-300">{entry.error}</div> : null}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500" title={new Date(entry.at).toLocaleString()}>
+                          <Icon className="h-3 w-3" />
+                          {entry.name ?? def?.name ?? 'Connection'}
+                          <span>·</span>
+                          {entry.kind === 'test' ? 'Test · ' : ''}{timeAgo(entry.at)}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {logPages > 1 ? (
+                <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setLogPage(page - 1)}
+                    disabled={page === 0}
+                    className={PAGER_BUTTON}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Newer
+                  </button>
+                  <span className="text-xs text-slate-500">Page {page + 1} of {logPages}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLogPage(page + 1)}
+                    disabled={page >= logPages - 1}
+                    className={PAGER_BUTTON}
+                  >
+                    Older
+                    <ChevronRight className="h-4 w-4" />
                   </button>
                 </div>
-              </div>
-            </div>
-
-            {/* What to send */}
-            <div className={PANEL}>
-              <h2 className="text-base font-semibold text-white">What to send</h2>
-              <p className="mt-0.5 text-xs text-slate-500">Alerts are grouped by rule and agent, so a rule firing 150 times is one Discord message.</p>
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                <label className="block text-sm text-slate-400">
-                  Minimum alert level
-                  <select value={minLevel} onChange={(event) => setMinLevel(Number(event.target.value))} className={FIELD}>
-                    {LEVELS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                  </select>
-                </label>
-                <label className="block text-sm text-slate-400">
-                  Repeat the same alert at most every
-                  <select value={cooldown} onChange={(event) => setCooldown(Number(event.target.value))} className={FIELD}>
-                    {COOLDOWNS.map((minutes) => <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes} minutes` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`}</option>)}
-                  </select>
-                  <span className="mt-1 block text-xs text-slate-600">Alerts held back are counted in the next message.</span>
-                </label>
-                <label className="block text-sm text-slate-400">
-                  Never send these rule IDs <span className="text-slate-600">(optional)</span>
-                  <input value={muted} onChange={(event) => setMuted(event.target.value)} placeholder="e.g. 5108, 100514" className={FIELD} />
-                </label>
-                <div className="text-sm text-slate-400">
-                  Dashboard link in messages
-                  <div className="mt-1 text-xs text-slate-500">Message titles open this dashboard&apos;s Alerts page, using the dashboard address saved for the platform.</div>
-                </div>
-              </div>
-
-              {estimate ? (
-                <div className="mt-4 rounded-md border border-white/10 bg-white/[0.02] p-4 text-sm">
-                  <div className="text-slate-300">
-                    In the last 24 hours this would have sent about <span className="font-semibold text-white">{estimate.groups}</span> notification{estimate.groups === 1 ? '' : 's'} ({estimate.alerts.toLocaleString()} alerts).
-                  </div>
-                  {estimate.top.length ? (
-                    <ul className="mt-2 space-y-1 text-xs text-slate-400">
-                      {estimate.top.map((row) => <li key={`${row.ruleId}-${row.agent}`} className="truncate">L{row.level} · {row.description} — {row.agent} <span className="text-slate-500">({row.count})</span></li>)}
-                    </ul>
-                  ) : null}
-                </div>
               ) : null}
             </div>
 
-            {/* Email placeholder */}
-            <div className={`${PANEL} opacity-60`}>
-              <div className="flex items-center gap-3">
-                <span className="rounded-md border border-white/10 bg-white/[0.04] p-2 text-slate-400"><Mail className="h-5 w-5" /></span>
-                <div>
-                  <h2 className="text-base font-semibold text-white">Email</h2>
-                  <p className="text-xs text-slate-500">Coming later. The same alerts and rules above will apply.</p>
-                </div>
-              </div>
-            </div>
+            {/* How much there is to forward */}
+            <aside className={`${PANEL} h-fit`}>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-white">Alert volume<HelpTip text="What every rule together produced in the last 24 hours, grouped by rule and agent. Your conditions send a part of this." align="right" /></h2>
+              {data.estimate?.length ? (
+                <table className="mt-4 w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-slate-500">
+                      <th className="pb-1.5 font-medium">Level</th>
+                      <th className="pb-1.5 text-right font-medium">Messages</th>
+                      <th className="pb-1.5 text-right font-medium">Alerts</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...data.estimate].sort((a, b) => b.level - a.level).map((row) => (
+                      <tr key={row.level} className="border-t border-white/[0.06]">
+                        <td className="py-1.5 text-slate-300">{row.level}+</td>
+                        <td className="py-1.5 text-right text-white">{row.groups}</td>
+                        <td className="py-1.5 text-right text-slate-400">{row.alerts.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="mt-4 text-sm text-slate-500">No figures yet — they need the Wazuh indexer.</p>
+              )}
+              {data.estimate?.find((row) => row.top.length)?.top.length ? (
+                <>
+                  <h3 className="mt-5 text-xs font-semibold uppercase tracking-wide text-slate-500">Loudest rules</h3>
+                  <ul className="mt-2 space-y-1 text-xs text-slate-400">
+                    {(data.estimate.find((row) => row.top.length)?.top ?? []).map((row) => (
+                      <li key={`${row.ruleId}-${row.agent}`} className="truncate">
+                        L{row.level} · {row.description} — {row.agent} <span className="text-slate-500">({row.count})</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </aside>
+          </section>
 
-            <div className="flex justify-end">
-              <button type="button" disabled={busy !== null} onClick={() => void request('save')} className="inline-flex items-center gap-2 rounded-md border border-brand-500/40 bg-brand-500/15 px-5 py-2.5 text-sm font-medium text-brand-100 hover:bg-brand-500/25 disabled:opacity-50">
-                {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save settings
-              </button>
-            </div>
-            {message ? <div className={`rounded-md border px-3 py-2 text-sm ${message.tone === 'error' ? 'border-red-500/30 bg-red-500/10 text-red-200' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'}`}>{message.text}</div> : null}
-            {settings.updatedAt ? <p className="text-xs text-slate-500">Last changed by {settings.updatedBy ?? 'unknown'} {timeAgo(settings.updatedAt)}.</p> : null}
-          </div>
+        </>
+      ) : null}
 
-          {/* Delivery log */}
-          <aside className={`${PANEL} h-fit`}>
-            <h2 className="text-base font-semibold text-white">Delivery log</h2>
-            <p className="mt-0.5 text-xs text-slate-500">Last {data?.state.log.length ?? 0} deliveries and errors</p>
-            <ul className="mt-4 space-y-3">
-              {(data?.state.log ?? []).length === 0 ? <li className="text-sm text-slate-500">Nothing sent yet.</li> : null}
-              {(data?.state.log ?? []).map((entry, index) => (
-                <li key={`${entry.at}-${index}`} className="flex gap-2 text-sm">
-                  {entry.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />}
-                  <div className="min-w-0">
-                    <div className="text-slate-200">{entry.summary}</div>
-                    {entry.error ? <div className="text-xs text-red-300">{entry.error}</div> : null}
-                    <div className="text-xs text-slate-500" title={new Date(entry.at).toLocaleString()}>{entry.kind === 'test' ? 'Test · ' : ''}{timeAgo(entry.at)}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </aside>
-        </section>
+      {picking ? <TypePicker server={server} onPick={startDraft} onClose={() => setPicking(false)} /> : null}
+
+      {draft ? (
+        <IntegrationDrawer
+          def={draft.def}
+          connection={draft.connection}
+          isNew
+          server={server}
+          canEdit={canEdit}
+          estimate={data?.estimate ?? null}
+          log={log}
+          onClose={() => setDraft(null)}
+          onSaved={(id) => { setDraft(null); setOpenId(id); refresh(); }}
+          onDeleted={() => setDraft(null)}
+        />
+      ) : null}
+
+      {open && openDef ? (
+        <IntegrationDrawer
+          def={openDef}
+          connection={open}
+          isNew={false}
+          server={server}
+          canEdit={canEdit}
+          estimate={data?.estimate ?? null}
+          log={log}
+          onClose={() => setOpenId(null)}
+          onSaved={refresh}
+          onDeleted={() => { setOpenId(null); refresh(); }}
+        />
       ) : null}
     </PageFrame>
   );

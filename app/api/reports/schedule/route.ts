@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { jsonOk } from '@/lib/wazuh/api-helpers';
-import { readStore as readNotificationStore } from '@/lib/wazuh/notification-settings';
+import { discordDelivery } from '@/lib/wazuh/notification-settings';
 import { currentSlot, periodMs, PlatformSettingsError, readPlatformStore, saveReportSchedule, type PlatformSettings } from '@/lib/wazuh/platform-settings';
 
 import { currentActor } from '@/lib/auth/actor';
@@ -16,8 +16,8 @@ function nextSend(settings: PlatformSettings) {
 }
 
 async function payload() {
-  const [{ settings, state }, notify] = await Promise.all([readPlatformStore(), readNotificationStore()]);
-  return { status: 'connected', schedule: settings.reportSchedule, timezone: settings.timezone, nextSend: nextSend(settings), runs: state.runs, discordConfigured: Boolean(notify.settings.discord.webhookUrl) };
+  const [{ settings, state }, discord] = await Promise.all([readPlatformStore(), discordDelivery()]);
+  return { status: 'connected', schedule: settings.reportSchedule, timezone: settings.timezone, nextSend: nextSend(settings), runs: state.runs, discordConfigured: Boolean(discord.webhookUrl) };
 }
 
 export async function GET() {

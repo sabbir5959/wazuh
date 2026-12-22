@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { jsonOk } from '@/lib/wazuh/api-helpers';
 import { smtpStatus } from '@/lib/wazuh/mailer';
-import { getPlatformSettings, saveEmailSettings } from '@/lib/wazuh/platform-settings';
+import { readPlatformStore, saveEmailSettings } from '@/lib/wazuh/platform-settings';
 import { senderPreview } from '@/lib/wazuh/report-email';
 import { archiveError, readJson } from '../../archive/helpers';
 
@@ -17,7 +17,9 @@ const smtp = () => {
 
 export async function GET() {
   try {
-    return jsonOk({ status: 'connected', email: (await getPlatformSettings()).email, smtp: smtp(), sentAs: await senderPreview() });
+    const { settings, state } = await readPlatformStore();
+    // `lastDailyEmail` lets the card say whether the automatic email actually went out.
+    return jsonOk({ status: 'connected', email: settings.email, smtp: smtp(), sentAs: await senderPreview(), lastDailyEmail: state.lastDailyEmail ?? null, timezone: settings.timezone });
   } catch (error) {
     return archiveError(error, 'Loading email settings');
   }

@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/soc/empty-state';
 import { useApi } from '@/components/soc/use-api';
 import { timeAgo } from '@/lib/wazuh/priority';
 import type { ScaCheck, ScaChecksResult, ScaOverview } from '@/lib/wazuh/sca';
+import { HelpTip } from '@/components/soc/help-tip';
 
 // How hardened the machines are, not what happened to them. Every number here comes from the agent's
 // own last SCA scan, so the page always says when that scan ran — a good score from three weeks ago
@@ -228,7 +229,7 @@ export function ScaPage() {
     <PageFrame
       eyebrow="Compliance"
       title="Configuration Assessment"
-      description="Whether the machines are built the way they should be. Wazuh runs CIS-style benchmarks on each agent and reports every setting that fails, with the fix. This is the hardening side of compliance — the Regulatory Compliance page shows what happened, this one shows what is still wrong."
+      help="Wazuh runs CIS-style benchmarks on each agent and reports every setting that fails, with the fix. Regulatory Compliance shows what happened; this shows what is still wrong."
       actions={
         <div className="flex items-center gap-3">
           {report?.lastScan ? <span className="hidden text-xs text-slate-500 sm:inline">Newest scan {timeAgo(report.lastScan)}</span> : null}
@@ -281,8 +282,7 @@ export function ScaPage() {
           </section>
 
           <section className={panel}>
-            <h2 className="inline-flex items-center gap-2 text-base font-semibold text-white"><ScrollText className="h-4 w-4 text-brand-300" />Benchmarks</h2>
-            <p className="mt-0.5 text-sm text-slate-500">Each policy rolled up over every machine running it. The machine named is the one with the most failures on that policy — open it to read the checks and the fix.</p>
+            <h2 className="inline-flex items-center gap-2 text-base font-semibold text-white"><ScrollText className="h-4 w-4 text-brand-300" />Benchmarks<HelpTip text="Each policy rolled up over every machine running it. The machine named is the one with the most failures on that policy — open it to read the checks and the fix." /></h2>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -330,8 +330,7 @@ export function ScaPage() {
           {open ? <PolicyChecks agentId={open.agentId} policyId={open.policyId} onClose={() => setOpen(null)} /> : null}
 
           <section className={panel}>
-            <h2 className="inline-flex items-center gap-2 text-base font-semibold text-white"><Server className="h-4 w-4 text-brand-300" />Machines, worst first</h2>
-            <p className="mt-0.5 text-sm text-slate-500">The work queue. Pick a policy under a machine to see exactly which settings fail there.</p>
+            <h2 className="inline-flex items-center gap-2 text-base font-semibold text-white"><Server className="h-4 w-4 text-brand-300" />Machines, worst first<HelpTip text="The work queue. Pick a policy under a machine to see exactly which settings fail there." /></h2>
             <ul className="mt-4 space-y-4">
               {report.agents.map((agent) => (
                 <li key={agent.agentId} className="border-b border-white/5 pb-4 last:border-0 last:pb-0">

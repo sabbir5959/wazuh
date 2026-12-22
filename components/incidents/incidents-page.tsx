@@ -17,6 +17,7 @@ import { EntityEditor, ErrorBanner, FIELD, PANEL, PRIMARY_BUTTON, ProgressBar, S
 import { alertDialog, confirmDialog } from '@/components/soc/confirm-dialog';
 import { AssigneeSelect, useAssignees } from './assignee-select';
 import { useMe } from '@/components/auth/session-context';
+import { HelpTip } from '@/components/soc/help-tip';
 
 type ListPayload = { status: 'connected'; updatedAt: string; incidents: Incident[] };
 type SuggestionsPayload = { status: ApiMode; message: string; total: number; items: IncidentSuggestion[] };
@@ -224,10 +225,8 @@ function Suggestions({ onPromote }: { onPromote: (draft: Draft) => void }) {
     <section className={PANEL}>
       <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-semibold text-white"><Lightbulb className="h-4 w-4 text-brand-300" />Suggested incidents</h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Agents and source IPs with a critical alert or 10+ high alerts, not already covered by an incident{data?.total ? ` (top ${data.items.length} of ${data.total})` : ''}.
-          </p>
+          <h2 className="flex items-center gap-2 text-base font-semibold text-white"><Lightbulb className="h-4 w-4 text-brand-300" />Suggested incidents<HelpTip text="Agents and source IPs with a critical alert or 10+ high alerts, that no incident covers yet." /></h2>
+          {data?.total ? <p className="mt-0.5 text-sm text-slate-500">Top {data.items.length} of {data.total}</p> : null}
         </div>
         <TimeControls time={time} refreshing={loading} />
       </div>
@@ -394,7 +393,6 @@ export function IncidentsPage() {
     <PageFrame
       eyebrow="Response"
       title="Incidents"
-      description="Track confirmed security events from triage to resolution, with owner, evidence and a full activity log."
       actions={
         <button type="button" onClick={() => setDraft(blankDraft())} className={`${PRIMARY_BUTTON} py-2.5`}><Plus className="h-4 w-4" />New incident</button>
       }

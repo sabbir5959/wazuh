@@ -166,6 +166,8 @@ function productClause(product: string | undefined) {
 export const SOURCE_IP_FIELDS = ['data.source_address', 'data.srcip', 'data.src_ip'];
 export const DESTINATION_IP_FIELDS = ['data.destination_address', 'data.dstip', 'data.dst_ip'];
 export const DESTINATION_PORT_FIELDS = ['data.destination_port', 'data.dstport', 'data.dst_port'];
+// Account names, likewise: *nix decoders use srcuser/dstuser, Windows events their own eventdata.
+export const USER_FIELDS = ['data.srcuser', 'data.dstuser', 'data.win.eventdata.targetUserName', 'data.win.eventdata.subjectUserName'];
 
 // wazuh-alerts-* maps strings as plain keyword fields; .keyword variants only exist in custom templates.
 export function anyTermClause(fields: string[], value: string) {

@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { Check, Copy, Eye, EyeOff, KeyRound, Loader2, Lock, Pencil, Plus, RefreshCw, Save, ShieldCheck, Trash2, UserPlus, UserX, UserCheck, X } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, KeyRound, Loader2, Lock, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserPlus, UserX, UserCheck, X } from 'lucide-react';
+import { SaveButton, useDirty } from '@/components/soc/save-button';
 import { PageFrame } from '@/components/soc/page-frame';
 import { useMe } from '@/components/auth/session-context';
 import { ACCESS_LEVELS, MODULES, fullPermissions, type Access, type ModuleKey, type Permissions } from '@/lib/auth/modules';
 import { confirmDialog } from '@/components/soc/confirm-dialog';
+import { HelpTip } from '@/components/soc/help-tip';
 
 const PANEL = 'rounded-lg border border-white/10 bg-surface/90 p-4 shadow-panel sm:p-5';
 const FIELD = 'mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40 disabled:opacity-60';
@@ -65,7 +67,7 @@ export function UsersPage() {
     <PageFrame
       eyebrow="Administration"
       title="Users & Roles"
-      description="Create accounts for the SOC team and decide what each role can see and change. New users get a one-time password from you and must choose their own at first sign-in; nobody, administrators included, can see a user's password afterwards."
+      help="A new user gets a one-time password from you and must choose their own at first sign-in. Nobody, administrators included, can see it afterwards."
       actions={<button type="button" onClick={() => void load()} className={BUTTON}><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</button>}
     >
       <div className="flex gap-1 border-b border-white/10" role="tablist">
@@ -138,15 +140,6 @@ function CredentialsCard({ credentials, onClose }: { credentials: Credentials; o
   );
 }
 
-/** Mirrors the server's password rules so the admin sees problems before submitting. */
-function passwordProblem(password: string, username: string) {
-  if (password.length < 10) return 'At least 10 characters';
-  if (username && password.toLowerCase().includes(username.toLowerCase())) return 'Must not contain the username';
-  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) => pattern.test(password)).length;
-  if (kinds < 3) return 'Use at least three of: lowercase, uppercase, numbers, symbols';
-  return '';
-}
-
 // Same alphabet as the server generator: no 0/O, 1/l/I, so it is easy to read out and type.
 const PASSWORD_SETS = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '@#%+=?!'];
 function randomIndex(max: number) {
@@ -167,10 +160,9 @@ function generatePassword(length = 14) {
 }
 
 /** Password box with Generate and Copy. The value is a one-time password the user replaces at first sign-in. */
-function PasswordField({ value, onChange, username, disabled }: { value: string; onChange: (value: string) => void; username: string; disabled?: boolean }) {
+function PasswordField({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const [visible, setVisible] = useState(true);
   const [copied, setCopied] = useState(false);
-  const problem = value ? passwordProblem(value, username) : '';
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
@@ -191,14 +183,12 @@ function PasswordField({ value, onChange, username, disabled }: { value: string;
           </button>
         </div>
         <button type="button" onClick={() => { onChange(generatePassword()); setVisible(true); }} disabled={disabled} className={BUTTON} title="Fill in a strong random password"><RefreshCw className="h-4 w-4" />Generate</button>
+        {/* No strength rules here on purpose: this password only has to get the user through one sign-in. */}
         <button type="button" onClick={() => void copy()} disabled={disabled || !value} className={BUTTON} title="Copy the password">{copied ? <Check className="h-4 w-4 text-emerald-300" /> : <Copy className="h-4 w-4" />}{copied ? 'Copied' : 'Copy'}</button>
       </div>
-      <span className={`mt-1 block text-xs ${problem ? 'text-amber-300' : 'text-slate-500'}`}>{problem || '10+ characters, three of: lowercase, uppercase, numbers, symbols. The user must choose their own password at first sign-in — nobody can see that one.'}</span>
     </div>
   );
 }
-
-const passwordInvalid = (password: string, username: string) => Boolean(passwordProblem(password, username));
 
 /** Every module split by what the role may do with it, for the confirmation popup. */
 function accessSummary(permissions: Permissions) {
@@ -298,8 +288,7 @@ function AddUserForm({ roles, onCreated, onCancel }: { roles: Role[]; onCreated:
 
   return (
     <form onSubmit={(event) => void submit(event)} className={PANEL}>
-      <h2 className="text-base font-semibold text-white">New user</h2>
-      <p className="mt-1 text-sm text-slate-400">Type a password or click Generate, copy it and give it to the user for their first sign-in.</p>
+      <h2 className="flex items-center gap-2 text-base font-semibold text-white">New user<HelpTip text="Type a password or click Generate, copy it and give it to the user for their first sign-in." /></h2>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <label className="block text-sm text-slate-400">
           Full name
@@ -311,21 +300,24 @@ function AddUserForm({ roles, onCreated, onCancel }: { roles: Role[]; onCreated:
           <span className="mt-1 block text-xs text-slate-500">Lowercase letters, numbers, dot, dash, underscore.</span>
         </label>
         <label className="block text-sm text-slate-400">
-          Email
+          <span className="flex items-center gap-1.5">
+            Email
+            <HelpTip text="Required. Reports they email go out from this address, and replies come back to it." />
+          </span>
           <input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} className={FIELD} />
-          <span className="mt-1 block text-xs text-slate-500">Required. Reports they email go out from this address, and replies come back to it.</span>
+
         </label>
         <label className="block text-sm text-slate-400">
           Role
           <RoleSelect roles={roles} value={roleId} onChange={setRoleId} />
         </label>
         <div className="md:col-span-2">
-          <PasswordField value={password} onChange={setPassword} username={username} />
+          <PasswordField value={password} onChange={setPassword} />
         </div>
       </div>
       {error ? <div role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">{error}</div> : null}
       <div className="mt-5 flex gap-2">
-        <button type="submit" disabled={busy || !name || !username || !email || !roleId || passwordInvalid(password, username)} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}Create user</button>
+        <button type="submit" disabled={busy || !name || !username || !email || !roleId || !password} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}Create user</button>
         <button type="button" onClick={onCancel} className={BUTTON}>Cancel</button>
       </div>
     </form>
@@ -345,6 +337,7 @@ function UserRow({ user, roles, isMe, editable, onDone, onCredentials }: { user:
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
   const [roleId, setRoleId] = useState(user.roleId);
+  const userDirty = useDirty({ name, email, roleId }, { name: user.name, email: user.email, roleId: user.roleId });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const role = roles.find((item) => item.id === user.roleId);
@@ -400,11 +393,11 @@ function UserRow({ user, roles, isMe, editable, onDone, onCredentials }: { user:
           <div className="text-sm font-medium text-white">Reset password — {user.name} <span className="font-mono text-xs text-slate-400">({user.username})</span></div>
           <p className="mt-1 text-xs text-amber-200/80">Their current password stops working and they are signed out everywhere.</p>
           <div className="mt-3 max-w-xl">
-            <PasswordField value={resetValue} onChange={setResetValue} username={user.username} disabled={busy} />
+            <PasswordField value={resetValue} onChange={setResetValue} disabled={busy} />
           </div>
           {error ? <div className="mt-3 text-sm text-red-300">{error}</div> : null}
           <div className="mt-3 flex gap-2">
-            <button type="button" onClick={() => void reset()} disabled={busy || passwordInvalid(resetValue, user.username)} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}Reset password</button>
+            <button type="button" onClick={() => void reset()} disabled={busy || !resetValue} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}Reset password</button>
             <button type="button" onClick={() => { setResetting(false); setResetValue(''); setError(''); }} className={BUTTON}>Cancel</button>
           </div>
         </td>
@@ -423,7 +416,7 @@ function UserRow({ user, roles, isMe, editable, onDone, onCredentials }: { user:
           </div>
           {error ? <div className="mt-3 text-sm text-red-300">{error}</div> : null}
           <div className="mt-3 flex gap-2">
-            <button type="button" onClick={() => void save()} disabled={busy || !name || !email} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Save</button>
+            <SaveButton dirty={userDirty} busy={busy} disabled={!name || !email} onClick={() => void save()} className="px-3 py-1.5" />
             <button type="button" onClick={() => { setEditing(false); setName(user.name); setEmail(user.email); setRoleId(user.roleId); setError(''); }} className={BUTTON}>Cancel</button>
           </div>
         </td>
@@ -666,8 +659,7 @@ function RolesTab({ users, roles, editable, reload }: { users: User[]; roles: Ro
 
           <div className="mt-6 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-white">What this role can do</h3>
-              <p className="mt-0.5 text-xs text-slate-500"><strong className="text-slate-400">View</strong> opens the page and reads data. <strong className="text-slate-400">View &amp; change</strong> also creates, edits, sends or deletes. <strong className="text-slate-400">No access</strong> hides it from the sidebar. Read-only pages only show data, so View is full access there.</p>
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-white">What this role can do<HelpTip text="View opens the page and reads data. View &amp; change also creates, edits, sends or deletes. No access hides it from the sidebar. Read-only pages only show data, so View is full access there." /></h3>
             </div>
             {!locked ? (
               <div className="flex gap-1.5 text-xs">
@@ -693,7 +685,7 @@ function RolesTab({ users, roles, editable, reload }: { users: User[]; roles: Ro
 
           {!locked ? (
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <button type="button" onClick={() => void save()} disabled={busy || !dirty || !draft.name.trim()} className={PRIMARY}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{draft.id ? 'Save role' : 'Create role'}</button>
+              <SaveButton dirty={dirty} busy={busy} disabled={!draft.name.trim()} onClick={() => void save()} label={draft.id ? 'Save role' : 'Create role'} savedLabel="Saved" className="px-3 py-1.5" />
               {!draft.id ? <button type="button" onClick={() => { const first = roles[0]; setSelected(first?.id ?? null); setDraft(first ? { id: first.id, name: first.name, description: first.description, permissions: { ...first.permissions } } : null); setMessage(null); }} className={BUTTON}>Cancel</button> : null}
             </div>
           ) : null}
