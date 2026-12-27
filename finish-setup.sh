@@ -24,11 +24,17 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-DISCORD=""; GROUPS=""; LEVEL="12"; SCHEDULE=""; MAIL_TEST=""
+# Set one per line, and read back with ${VAR:-}: under `set -u` an empty answer must never be
+# the thing that stops a setup half way through.
+DISCORD=""
+GROUPS=""
+LEVEL="12"
+SCHEDULE=""
+MAIL_TEST=""
 BUNDLE="$HOME/soc-migration.tgz"
-SKIP_IMPORT=0; KEEP_BUNDLE=0
+SKIP_IMPORT=0
+KEEP_BUNDLE=0
 APP_LABEL="com.paynext.wazuh"
-ASKED=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -56,7 +62,7 @@ node_bin="$(command -v node || true)"
 # --- 1. The other machine's settings ----------------------------------------------------------------
 
 step "Settings from the old machine"
-if [ "$SKIP_IMPORT" -eq 1 ]; then
+if [ "${SKIP_IMPORT:-0}" -eq 1 ]; then
   ok "skipped"
 elif [ -f "$BUNDLE" ]; then
   BUNDLE="$BUNDLE" ./migrate-settings.sh import "$BUNDLE"
@@ -68,13 +74,12 @@ fi
 # --- 2. Mail ------------------------------------------------------------------------------------------
 
 step "Mail"
-if [ -z "$MAIL_TEST" ]; then
-  read -r -p "    Send a test email to which address (Enter to skip): " MAIL_TEST
-  ASKED=1
+if [ -z "${MAIL_TEST:-}" ]; then
+  read -r -p "    Send a test email to which address (Enter to skip): " MAIL_TEST || MAIL_TEST=""
 fi
 # --fix-quotes repairs a password Next would cut at a '#'; a failure here is reported, not fatal,
 # because the rest of the setup is still worth finishing.
-if node check-mail.mjs --fix-quotes ${MAIL_TEST:+"$MAIL_TEST"}; then
+if node check-mail.mjs --fix-quotes ${MAIL_TEST:+"${MAIL_TEST}"}; then
   ok "mail works"
 else
   warn "mail is not working yet — the output above says where it stops"
@@ -94,36 +99,34 @@ fi
 
 # --- 3. Discord and the schedule ------------------------------------------------------------------------
 
-if [ -z "$DISCORD" ]; then
+if [ -z "${DISCORD:-}" ]; then
   step "Discord"
   echo "    Discord -> Edit Channel -> Integrations -> Webhooks -> New Webhook -> Copy Webhook URL"
-  read -r -p "    Webhook URL (Enter to skip Discord): " DISCORD
-  ASKED=1
+  read -r -p "    Webhook URL (Enter to skip Discord): " DISCORD || DISCORD=""
 fi
-if [ -n "$DISCORD" ] && [ -z "$GROUPS" ]; then
-  read -r -p "    Which rule groups [attack,authentication_failed]: " GROUPS
+if [ -n "${DISCORD:-}" ] && [ -z "${GROUPS:-}" ]; then
+  read -r -p "    Which rule groups [attack,authentication_failed]: " GROUPS || GROUPS=""
   GROUPS="${GROUPS:-attack,authentication_failed}"
 fi
-if [ -z "$SCHEDULE" ]; then
-  read -r -p "    Scheduled report — daily:8, weekly:9:1, off (Enter to leave as it is): " SCHEDULE
-  ASKED=1
+if [ -z "${SCHEDULE:-}" ]; then
+  read -r -p "    Scheduled report — daily:8, weekly:9:1, off (Enter to leave as it is): " SCHEDULE || SCHEDULE=""
 fi
 
-if [ -n "$DISCORD" ] || [ -n "$SCHEDULE" ]; then
+if [ -n "${DISCORD:-}" ] || [ -n "${SCHEDULE:-}" ]; then
   step "Signing in to apply them"
   # One password for both calls below, never echoed and never written anywhere.
   printf '    Dashboard password for admin: '
   stty -echo 2>/dev/null || true
-  read -r DASHBOARD_PASSWORD
+  read -r DASHBOARD_PASSWORD || DASHBOARD_PASSWORD=""
   stty echo 2>/dev/null || true
   echo
   export DASHBOARD_PASSWORD
 
-  if [ -n "$DISCORD" ]; then
-    node configure.mjs --discord "$DISCORD" --groups "$GROUPS" --level "$LEVEL" --test \
+  if [ -n "${DISCORD:-}" ]; then
+    node configure.mjs --discord "$DISCORD" --groups "${GROUPS:-attack,authentication_failed}" --level "${LEVEL:-12}" --test \
       || warn "Discord was not saved — see the message above"
   fi
-  if [ -n "$SCHEDULE" ]; then
+  if [ -n "${SCHEDULE:-}" ]; then
     node configure.mjs --schedule "$SCHEDULE" || warn "the schedule was not saved"
   fi
   unset DASHBOARD_PASSWORD
@@ -132,7 +135,7 @@ fi
 # --- 4. Clear the bundle away ------------------------------------------------------------------------------
 
 step "Tidying up"
-if [ -f "$BUNDLE" ] && [ "$KEEP_BUNDLE" -eq 0 ]; then
+if [ -f "$BUNDLE" ] && [ "${KEEP_BUNDLE:-0}" -eq 0 ]; then
   rm -f "$BUNDLE"
   ok "deleted $BUNDLE (it held password hashes and the mailbox password)"
   warn "delete the copy on the laptop too:  rm ~/soc-migration.tgz"
