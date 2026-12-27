@@ -133,7 +133,18 @@ ok "MaxMind keys present"
 # tunnel left on here fails the whole stack on a missing SSH key rather than quietly doing nothing.
 if grep -qE '^COMPOSE_FILE=.*compose\.tunnel\.yaml' .env; then
   warn "the SSH tunnel is enabled in .env (COMPOSE_FILE=...compose.tunnel.yaml)"
-  warn "over the VPN it is not needed — comment that line out unless the ports really need it"
+  warn "over the VPN it is usually not needed — comment that line out unless the ports really need it"
+  # A .env copied from another machine carries that machine's key paths. Compose fails on the
+  # mount rather than on the tunnel, which reads as a Docker problem and is not one.
+  for key in SSH_PRIVATE_KEY_PATH SSH_KNOWN_HOSTS_PATH; do
+    path="$(grep -E "^$key=" .env | tail -1 | cut -d= -f2- | sed -e 's/^ *//' -e 's/ *$//')"
+    [ -n "$path" ] && [ -e "$path" ] && continue
+    die "the tunnel is on, but $key points at '${path:-nothing}', which does not exist on this Mac.
+  Over the VPN you do not need the tunnel at all — turn it off and start again:
+    sed -i '' 's/^COMPOSE_FILE=/# COMPOSE_FILE=/' .env
+    docker compose down --remove-orphans
+  Then make sure WAZUH_INDEXER_URL in .env.local is the real Wazuh host, not 127.0.0.1."
+  done
 fi
 
 # --- 3. Can this machine reach Wazuh at all? ------------------------------------------------------
