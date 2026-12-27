@@ -165,8 +165,23 @@ fi
 
 # --- 4. Start and prove it works -----------------------------------------------------------------------
 
+# Before anything is written: the Mac reaching the Wazuh host does not mean a container can.
+# Docker Desktop runs containers in a VM, and some VPN clients do not carry its traffic.
+step "Checking that Docker itself can reach $SSH_HOST"
+if docker run --rm alpine sh -c "nc -z -w 5 $SSH_HOST 22" >/dev/null 2>&1; then
+  ok "containers can reach $SSH_HOST:22"
+else
+  warn "this Mac reaches $SSH_HOST:22 but a container does not — the VPN is not carrying Docker's traffic"
+  die "the tunnel cannot work from inside Docker while that is true. Either allow local/LAN traffic in
+  the VPN client, or run the dashboard without Docker (it then uses the Mac's own network):
+    brew install node@22 && npm ci && npm run build
+    DEPLOY_MODE=native ./deploy.sh"
+fi
+
 step "Starting the stack"
-docker compose up -d
+# Compose exits non-zero when the tunnel is unhealthy; the logs below are the point of this step,
+# so the failure is kept rather than ending the script here.
+docker compose up -d || true
 docker compose ps
 
 step "Waiting for the tunnel to report healthy"
