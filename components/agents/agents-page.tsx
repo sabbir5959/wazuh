@@ -458,7 +458,7 @@ export function AgentsPage() {
             <button
               type="button"
               onClick={() => setDeployOpen(true)}
-              className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-[#ffffff] shadow-panel transition hover:bg-brand-600"
+              className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-[#04141b] shadow-panel transition hover:bg-brand-600"
             >
               <Plus className="h-4 w-4" />
               Deploy new agent

@@ -86,7 +86,7 @@ function Step({ index, title, children }: { index: number; title: string; childr
   return (
     <section className="rounded-lg border border-white/10 bg-white/[0.02] p-4">
       <div className="mb-3 flex items-center gap-3">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-500 text-sm font-semibold text-[#ffffff]">{index}</span>
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-500 text-sm font-semibold text-[#04141b]">{index}</span>
         <h4 className="text-base font-semibold text-white">{title}</h4>
       </div>
       {children}

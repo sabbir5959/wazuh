@@ -1,0 +1,147 @@
+<group name="f5-bigip,">
+
+  <!-- 100501 - Repeated SSL Failures -->
+  <rule id="100501" level="12" frequency="5" timeframe="60">
+    <if_matched_sid>100500</if_matched_sid>
+    <same_srcip/>
+    <description>Repeated F5 SSL/TLS Handshake Failures from same source</description>
+    <group>correlation,attack,</group>
+  </rule>
+
+  <!-- 100502 - TMUI Admin Access -->
+  <rule id="100502" level="3">
+    <if_sid>65260</if_sid>
+    <match>\[ssl_acc\]</match>
+    <description>F5 BIG-IP TMUI Access Detected</description>
+    <group>authentication,audit,</group>
+  </rule>
+
+  <!-- 100503 - SSL Request -->
+  <rule id="100503" level="2">
+    <if_sid>65260</if_sid>
+    <match>\[ssl_req\]</match>
+    <description>F5 BIG-IP SSL Request Logged</description>
+    <group>ssl,audit,</group>
+  </rule>
+
+  <!-- 100504 - Configuration Change -->
+  <rule id="100504" level="9">
+    <if_sid>65260</if_sid>
+    <match>Configuration saved|Configuration changed|saved config|tmsh.*save</match>
+    <description>F5 BIG-IP Configuration Changed</description>
+    <group>configuration,audit,</group>
+  </rule>
+
+  <!-- 100505 - Pool Member Down -->
+  <rule id="100505" level="10">
+    <if_sid>65260</if_sid>
+    <match>pool.*down|Pool.*down|member.*down</match>
+    <description>F5 BIG-IP Pool Member Down</description>
+    <group>availability,</group>
+  </rule>
+
+  <!-- 100506 - Virtual Server Down -->
+  <rule id="100506" level="10">
+    <if_sid>65260</if_sid>
+    <match>Virtual.*down|virtual server.*disabled</match>
+    <description>F5 BIG-IP Virtual Server Down</description>
+    <group>availability,</group>
+  </rule>
+
+    <!-- 100507 - ASM Passed Request -->
+  <rule id="100507" level="2">
+    <if_sid>65293</if_sid>
+    <match>passed</match>
+    <description>F5 ASM Request Passed</description>
+    <group>waf,audit,</group>
+  </rule>
+
+  <!-- 100508 - ASM Alerted Request -->
+  <rule id="100508" level="10">
+    <if_sid>65293</if_sid>
+    <match>alerted</match>
+    <description>F5 ASM Security Alert</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100509 - Information Leakage -->
+  <rule id="100509" level="10">
+    <if_sid>65293</if_sid>
+    <match>Information Leakage</match>
+    <description>F5 ASM Information Leakage Detected</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100510 - Illegal HTTP Response -->
+  <rule id="100510" level="8">
+    <if_sid>65293</if_sid>
+    <match>VIOL_HTTP_RESPONSE_STATUS|Illegal HTTP status in response</match>
+    <description>F5 ASM Illegal HTTP Response Status</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100511 - Generic ASM Violation -->
+  <rule id="100511" level="10">
+    <if_sid>65293</if_sid>
+    <match>VIOL_</match>
+    <description>F5 ASM Violation Detected</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100512 - Blocked Request -->
+  <rule id="100512" level="12">
+    <if_sid>65293</if_sid>
+    <match>blocked|Request blocked|Blocked by ASM</match>
+    <description>F5 ASM Blocked Request</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100513 - SQL Injection -->
+  <rule id="100513" level="12">
+    <if_sid>65293</if_sid>
+    <match>SQL Injection|VIOL_ATTACK_SIGNATURE_DETECTED</match>
+    <description>F5 ASM SQL Injection Detected</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100514 - Cross Site Scripting -->
+  <rule id="100514" level="12">
+    <if_sid>65293</if_sid>
+    <match>Cross-site scripting|XSS</match>
+    <description>F5 ASM Cross-Site Scripting Detected</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100515 - Command Injection -->
+  <rule id="100515" level="12">
+    <if_sid>65293</if_sid>
+    <match>Command Execution|Command Injection</match>
+    <description>F5 ASM Command Injection Detected</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100516 - Local File Inclusion -->
+  <rule id="100516" level="12">
+    <if_sid>65293</if_sid>
+    <match>Local File Inclusion|LFI</match>
+    <description>F5 ASM Local File Inclusion Detected</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100517 - Remote File Inclusion -->
+  <rule id="100517" level="12">
+    <if_sid>65293</if_sid>
+    <match>Remote File Inclusion|RFI</match>
+    <description>F5 ASM Remote File Inclusion Detected</description>
+    <group>waf,attack,</group>
+  </rule>
+
+  <!-- 100518 - DoS / DDoS -->
+  <rule id="100518" level="12">
+    <if_sid>65293</if_sid>
+    <match>DoS|DDoS|flood</match>
+    <description>F5 BIG-IP DoS Attack Detected</description>
+    <group>dos,attack,</group>
+  </rule>
+
+</group>

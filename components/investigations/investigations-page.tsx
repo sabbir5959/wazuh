@@ -104,7 +104,7 @@ function EntityForm({ entity, onSubmit }: { entity: Entity | null; onSubmit: (en
           <Crosshair className="h-4 w-4 shrink-0 text-slate-500" />
           <input value={value} onChange={(event) => setValue(event.target.value)} placeholder={ENTITY_TYPES[type].placeholder} aria-label="Entity value" className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-white outline-none placeholder:text-slate-500" />
         </div>
-        <button type="submit" disabled={!parsed} className="inline-flex items-center justify-center gap-2 rounded-md bg-brand-500 px-4 py-2.5 text-sm font-medium text-[#ffffff] hover:bg-brand-600 disabled:opacity-40">
+        <button type="submit" disabled={!parsed} className="inline-flex items-center justify-center gap-2 rounded-md bg-brand-500 px-4 py-2.5 text-sm font-medium text-[#04141b] hover:bg-brand-600 disabled:opacity-40">
           <Search className="h-4 w-4" /> Investigate
         </button>
       </div>

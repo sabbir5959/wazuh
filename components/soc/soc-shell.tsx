@@ -3,14 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronDown, ChevronRight, Eye, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
+import { ChevronDown, ChevronRight, Eye, Menu, Moon, Sun } from 'lucide-react';
 import { PAYNEXT_BRAND } from '@/lib/paynext-brand';
+import { Logo } from './logo';
 import { can, MODULES, pageModule } from '@/lib/auth/modules';
 import { MeProvider, useMe } from '@/components/auth/session-context';
 import { UserMenu } from '@/components/auth/user-menu';
 import { HealthPill } from '@/components/management/health-pill';
 import { NotificationBell } from '@/components/inbox/notification-bell';
 import { SOC_NAV_GROUPS } from './navigation';
+import { BackLink, startTrail } from './back-link';
 import { Breadcrumbs, CrumbProvider } from './breadcrumbs';
 
 // Pages shown on their own, without the header and sidebar.
@@ -134,8 +136,10 @@ function Shell({ pathname, children }: { pathname: string; children: React.React
               aria-expanded={!collapsed}
               className="flex w-full items-center justify-between gap-2 px-2 py-1 text-left"
             >
-              <span className="text-sm font-semibold text-slate-500">{group.label}</span>
-              {collapsed ? <ChevronRight className="h-3.5 w-3.5 text-slate-500" /> : <ChevronDown className="h-3.5 w-3.5 text-slate-500" />}
+              {/* A section heading, set apart from the items under it rather than competing with
+                  them: smaller and tracked out, but lighter, so it stays easy to read. */}
+              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">{group.label}</span>
+              {collapsed ? <ChevronRight className="h-3.5 w-3.5 text-slate-400" /> : <ChevronDown className="h-3.5 w-3.5 text-slate-400" />}
             </button>
             {!collapsed ? (
               <ul className="mt-1 space-y-0.5">
@@ -149,7 +153,9 @@ function Shell({ pathname, children }: { pathname: string; children: React.React
                         href={item.href}
                         title={item.description}
                         aria-current={active ? 'page' : undefined}
-                        className={`flex items-center gap-2.5 rounded-md border-l-2 px-2.5 py-2 text-sm transition ${active ? 'border-brand-500 bg-brand-500/10 font-medium text-white' : 'border-transparent text-slate-300 hover:bg-white/[0.04] hover:text-white'}`}
+                        // Picking a section starts over: nothing to go back out to from here.
+                        onClick={() => startTrail(item.href)}
+                        className={`flex items-center gap-2.5 rounded-md border-l-2 px-2.5 py-2 text-sm transition ${active ? 'border-brand-500 bg-brand-500/10 font-semibold text-white' : 'border-transparent font-medium text-slate-200 hover:bg-white/[0.04] hover:text-white'}`}
                       >
                         <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-brand-300' : 'text-slate-400'}`} />
                         <span className="truncate">{item.label}</span>
@@ -181,11 +187,13 @@ function Shell({ pathname, children }: { pathname: string; children: React.React
           aria-label={sidebarHidden ? 'Show sidebar' : 'Hide sidebar'}
           className={`${iconButton} hidden lg:inline-flex`}
         >
-          {sidebarHidden ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+          <Menu className="h-5 w-5" />
         </button>
-        <Link href="/" className="shrink-0 text-sm font-semibold text-white" aria-label={`${PAYNEXT_BRAND.platformName} home`}>
-          {PAYNEXT_BRAND.platformName}
+        <Link href="/" onClick={() => startTrail('/')} className="shrink-0 rounded-lg border border-brand-500/25 bg-brand-500/10 p-1.5 shadow-[0_0_18px_-6px_rgb(16_191_221/0.8)] transition hover:border-brand-500/45 hover:bg-brand-500/[0.16]" title={PAYNEXT_BRAND.platformName} aria-label={`${PAYNEXT_BRAND.platformName} home`}>
+          <Logo className="h-7 w-7" />
         </Link>
+        {/* Where you came from, which the trail cannot say once a link crosses sections. */}
+        <BackLink />
         <div className="hidden min-w-0 border-l border-white/10 pl-3 sm:block">
           {/* The trail replaces the old single page name: every step of it is a way back. */}
           <Breadcrumbs />

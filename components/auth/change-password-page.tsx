@@ -205,7 +205,7 @@ export function ChangePasswordPage() {
         <button
           type="submit"
           disabled={busy || !valid}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-gradient-to-r from-brand-600 to-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_24px_-10px_rgb(var(--brand-500)/0.8)] transition hover:from-brand-500 hover:to-brand-400 disabled:opacity-50 disabled:shadow-none"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-gradient-to-r from-brand-600 to-brand-500 px-4 py-2.5 text-sm font-semibold text-[#04141b] shadow-[0_8px_24px_-10px_rgb(var(--brand-500)/0.8)] transition hover:from-brand-500 hover:to-brand-400 disabled:opacity-50 disabled:shadow-none"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}{busy ? 'Saving…' : 'Save new password'}
         </button>

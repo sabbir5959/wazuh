@@ -11,7 +11,7 @@ import { EventTable } from '@/components/soc/event-table';
 import { EventDetailDrawer } from '@/components/soc/event-detail-drawer';
 import { EmptyState } from '@/components/soc/empty-state';
 import type { AlertRow } from '@/lib/wazuh/types';
-import { CHART_COLORS, CHART_TOOLTIP_STYLE, OTHER_SERIES_COLOR, seriesPalette, useThemeMode } from '@/lib/chart-theme';
+import { CHART_COLORS, CHART_TOOLTIP_ITEM_STYLE, CHART_TOOLTIP_STYLE, OTHER_SERIES_COLOR, seriesPalette, useThemeMode } from '@/lib/chart-theme';
 import { HelpTip } from '@/components/soc/help-tip';
 
 type FimAction = 'added' | 'modified' | 'deleted';
@@ -97,7 +97,7 @@ function DonutPanel({ title, subtitle, help, slices, total }: { title: string; s
               <Pie data={slices} dataKey="value" nameKey="label" innerRadius={58} outerRadius={84} paddingAngle={slices.length > 1 ? 1.5 : 0} stroke="rgb(var(--surface))" strokeWidth={2} isAnimationActive={false}>
                 {slices.map((slice) => <Cell key={slice.key} fill={slice.color} className={slice.onClick ? 'cursor-pointer' : ''} onClick={slice.onClick} />)}
               </Pie>
-              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(value, name) => [`${fmt(Number(value))} (${pct(Number(value), total).toFixed(1)}%)`, String(name)]} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} itemStyle={CHART_TOOLTIP_ITEM_STYLE} formatter={(value, name) => [`${fmt(Number(value))} (${pct(Number(value), total).toFixed(1)}%)`, String(name)]} />
             </PieChart>
           </ResponsiveContainer>
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">

@@ -51,13 +51,12 @@ export async function senderPreview() {
 export async function emailDraft(record: ArchiveRecord) {
   const { settings } = await readPlatformStore();
   const org = { orgName: settings.orgName, timezone: settings.timezone };
-  const link = settings.dashboardUrl ? `${settings.dashboardUrl}/reports/archive/${record.id}` : undefined;
   const preview = await senderPreview();
   return {
     to: settings.email.to,
     cc: settings.email.cc,
     subject: reportSubject(record),
-    text: emailBody(record, org, link, preview.sender?.email || smtpStatus().from || undefined),
+    text: emailBody(record, org, preview.sender?.email || smtpStatus().from || undefined),
     webmailUrl: settings.email.webmailUrl,
     sentAs: preview
   };

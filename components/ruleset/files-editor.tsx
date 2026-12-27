@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FileCode2, FilePlus2, Loader2, Lock, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { FileCode2, FilePlus2, Loader2, Lock, RotateCcw, Save, Search, Trash2 } from 'lucide-react';
 import { EmptyState } from '@/components/soc/empty-state';
 import { useMe } from '@/components/auth/session-context';
 import { alertDialog, confirmDialog, promptDialog } from '@/components/soc/confirm-dialog';
 import { PANEL } from '@/components/analysis/analysis-ui';
 import type { RulesetFile, RulesetKind } from '@/lib/wazuh/ruleset';
 import { RulesetFrame, ValidationBanner, type Validation } from './ruleset-frame';
+import { XmlEditor } from './xml-editor';
 
 type FilesPayload = { status: string; kind: RulesetKind; files: RulesetFile[] };
 
@@ -40,7 +41,6 @@ const TEMPLATE: Record<RulesetKind, string> = {
 </decoder>`
 };
 
-const mono = 'w-full rounded-md border border-white/10 bg-slate-950/80 p-3 font-mono text-xs leading-5 text-slate-200 outline-none focus:border-brand-500/40';
 
 export function FilesEditor() {
   const canEdit = useMe().can('ruleset', 'edit');
@@ -55,6 +55,7 @@ export function FilesEditor() {
   const [loadingFile, setLoadingFile] = useState(false);
   const [busy, setBusy] = useState(false);
   const [validation, setValidation] = useState<Validation | null>(null);
+  const [fileFilter, setFileFilter] = useState('');
 
   const dirty = open !== null && xml !== saved;
   const editable = canEdit && open !== null && open.custom;
@@ -108,8 +109,13 @@ export function FilesEditor() {
     void openFile({ filename: wanted, relativeDirname: dir, custom: dir.startsWith('etc/') }, asked === 'decoders' ? 'decoders' : 'rules');
   }, [openFile]);
 
-  const yours = useMemo(() => files.filter((file) => file.custom), [files]);
-  const stock = useMemo(() => files.filter((file) => !file.custom), [files]);
+  // The stock ruleset is ~100 files, so the list needs a filter before it needs anything else.
+  const matching = useMemo(() => {
+    const needle = fileFilter.trim().toLowerCase();
+    return needle ? files.filter((file) => file.filename.toLowerCase().includes(needle)) : files;
+  }, [files, fileFilter]);
+  const yours = useMemo(() => matching.filter((file) => file.custom), [matching]);
+  const stock = useMemo(() => matching.filter((file) => !file.custom), [matching]);
 
   const newFile = async () => {
     const name = await promptDialog({
@@ -216,35 +222,47 @@ export function FilesEditor() {
       title="Files"
       help="The XML on disk. Files under etc/ are yours and survive upgrades; the stock Wazuh ruleset is read-only here."
       actions={canEdit ? (
-        <button type="button" onClick={() => void newFile()} className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600">
+        <button type="button" onClick={() => void newFile()} className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-[#04141b] hover:bg-brand-600">
           <FilePlus2 className="h-4 w-4" />New {kind === 'rules' ? 'rules' : 'decoders'} file
         </button>
       ) : undefined}
     >
       <ValidationBanner validation={validation} checking={false} onCheck={() => setValidation(null)} />
 
-      <div className="flex flex-wrap gap-2">
-        {KINDS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => { setKind(item.key); setOpen(null); setXml(''); setSaved(''); }}
-            className={`rounded-md border px-3 py-1.5 text-sm transition ${kind === item.key ? 'border-brand-500/40 bg-brand-500/10 text-brand-100' : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'}`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
       {listError ? <EmptyState title="The ruleset files could not be read" description={listError} /> : null}
 
       <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
-        <aside className={`${PANEL} max-h-[70vh] overflow-auto`}>
+        <aside className={`${PANEL} flex max-h-[calc(100vh-13rem)] flex-col`}>
+          <div className="mb-3 flex gap-2">
+            {KINDS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => { setKind(item.key); setOpen(null); setXml(''); setSaved(''); }}
+                aria-pressed={kind === item.key}
+                className={`flex-1 rounded-md border px-3 py-1.5 text-sm transition ${kind === item.key ? 'border-brand-500/40 bg-brand-500/10 text-brand-100' : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
           {listing ? <div className="text-sm text-slate-400">Loading files…</div> : null}
+          <label className="relative mb-3 flex items-center">
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-500" />
+            <input
+              value={fileFilter}
+              onChange={(event) => setFileFilter(event.target.value)}
+              placeholder="Filter file names…"
+              aria-label="Filter file names"
+              className="w-full rounded-md border border-white/10 bg-slate-950/70 py-1.5 pl-8 pr-2 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand-500/40"
+            />
+          </label>
+          <div className="-mx-1 min-h-0 flex-1 overflow-auto px-1">
           <div className="mb-1 text-xs uppercase tracking-wide text-slate-500">Yours · {KINDS.find((item) => item.key === kind)!.dir}</div>
-          {yours.length ? yours.map(fileButton) : <div className="px-2 py-1.5 text-xs text-slate-600">No file of your own yet.</div>}
+          {yours.length ? yours.map(fileButton) : <div className="px-2 py-1.5 text-xs text-slate-600">{fileFilter ? 'No file of yours matches.' : 'No file of your own yet.'}</div>}
           <div className="mb-1 mt-4 text-xs uppercase tracking-wide text-slate-500">Stock Wazuh · read-only</div>
-          {stock.map(fileButton)}
+          {stock.length ? stock.map(fileButton) : <div className="px-2 py-1.5 text-xs text-slate-600">No stock file matches.</div>}
+          </div>
         </aside>
 
         <section className={PANEL}>
@@ -280,7 +298,7 @@ export function FilesEditor() {
                       disabled={!dirty || busy}
                       title={dirty ? undefined : 'No changes to save'}
                       className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                        dirty || busy ? 'bg-brand-500 text-white hover:bg-brand-600' : 'border border-white/10 bg-white/[0.03] text-slate-500'
+                        dirty || busy ? 'bg-brand-500 text-[#04141b] hover:bg-brand-600' : 'border border-white/10 bg-white/[0.03] text-slate-500'
                       }`}
                     >
                       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{busy ? 'Saving…' : 'Save'}
@@ -293,22 +311,12 @@ export function FilesEditor() {
                 <div className="py-10 text-center text-sm text-slate-400">Loading the file…</div>
               ) : (
                 <>
-                  <textarea
+                  <XmlEditor
                     value={xml}
-                    onChange={(event) => setXml(event.target.value)}
+                    onChange={setXml}
                     readOnly={!editable}
-                    spellCheck={false}
-                    rows={26}
-                    className={`${mono} ${editable ? '' : 'opacity-80'}`}
-                    aria-label={`${open.filename} contents`}
+                    label={`${open.filename} contents`}
                   />
-                  <div className="mt-2 text-xs text-slate-500">
-                    {editable
-                      ? 'Saving writes the file and immediately asks the manager whether its configuration still parses. Restart the manager from Wazuh Management to load it.'
-                      : canEdit
-                        ? 'Read-only. Use “Copy into your own file” to change it under etc/, where upgrades leave it alone.'
-                        : 'Read-only — your role can view the ruleset but not change it.'}
-                  </div>
                 </>
               )}
             </>

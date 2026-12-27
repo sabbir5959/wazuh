@@ -503,6 +503,23 @@ export async function getManagerDaemons(): Promise<DaemonState[]> {
 }
 
 /**
+ * When a daemon last started, from `/manager/daemons/stats`. This is the only thing that says a
+ * restart has actually happened: `/rules` is served by reading the files, so a rule written a
+ * second ago appears there whether or not analysisd has reloaded.
+ *
+ * `getDaemonCounters` cannot answer it — on a manager where the legacy `/manager/stats/<daemon>`
+ * endpoint still works it returns those counters and never reaches the endpoint carrying `uptime`.
+ */
+export async function getDaemonStartedAt(daemon: 'analysisd' | 'remoted'): Promise<string | null> {
+  if (!isConfigured()) return null;
+  const response = await requestManager<{ data?: { affected_items?: Array<Record<string, unknown>> } }>(
+    `/manager/daemons/stats?daemons_list=wazuh-${daemon}`
+  ).catch(() => null);
+  const uptime = response?.data.data?.affected_items?.[0]?.uptime;
+  return typeof uptime === 'string' && !Number.isNaN(Date.parse(uptime)) ? uptime : null;
+}
+
+/**
  * Daemon counters, flattened to `path -> number`.
  *
  * Wazuh 4.4 replaced `/manager/stats/<daemon>` (flat keys) with `/manager/daemons/stats` (nested

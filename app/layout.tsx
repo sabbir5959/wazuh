@@ -23,7 +23,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           }}
         />
       </head>
-      <body className="bg-bg text-text antialiased">
+      {/* No -webkit-font-smoothing: antialiased. It thins every stroke, and on a dark console that
+          is the difference between a label being readable at a glance and looking washed out —
+          which is what the sidebar suffered from. */}
+      <body className="bg-bg text-text">
         <SocShell>{children}</SocShell>
         <ConfirmHost />
       </body>

@@ -53,7 +53,7 @@ function AddFilter({ fields, onAdd }: { fields: DiscoverField[]; onAdd: (chip: C
               <input value={value} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') submit(); }} className="w-full rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white outline-none focus:border-brand-500/50" />
             </label>
           ) : null}
-          <button type="button" disabled={!valid} onClick={submit} className="w-full rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-[#ffffff] hover:bg-brand-600 disabled:opacity-40">Save</button>
+          <button type="button" disabled={!valid} onClick={submit} className="w-full rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-[#04141b] hover:bg-brand-600 disabled:opacity-40">Save</button>
         </div>
       ) : null}
     </div>

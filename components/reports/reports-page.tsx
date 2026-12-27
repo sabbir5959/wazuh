@@ -465,7 +465,7 @@ function SectionPicker({ show, onToggle, onSet }: { show: Set<ReportSection>; on
           <div className="max-h-72 overflow-y-auto">
             {SECTIONS.map((item) => (
               <label key={item.key} className="flex cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 text-sm text-slate-200 hover:bg-white/[0.06]">
-                <input type="checkbox" checked={show.has(item.key)} onChange={() => onToggle(item.key)} className="h-4 w-4 accent-[#f16825]" />
+                <input type="checkbox" checked={show.has(item.key)} onChange={() => onToggle(item.key)} className="h-4 w-4 accent-brand-500" />
                 {item.label}
               </label>
             ))}
@@ -558,7 +558,7 @@ export function ReportsPage() {
       <div className="flex flex-col gap-3 rounded-lg border border-white/10 bg-surface/90 p-3 shadow-panel print:hidden lg:flex-row lg:items-center lg:justify-between">
         <SectionPicker show={show} onToggle={toggle} onSet={setAll} />
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void saveToArchive()} disabled={!report || saving} title="Freezes this period as a report you can download, email or post" className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50">
+          <button type="button" onClick={() => void saveToArchive()} disabled={!report || saving} title="Freezes this period as a report you can download, email or post" className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-sm font-medium text-[#04141b] hover:bg-brand-600 disabled:opacity-50">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}Save to archive
           </button>
           <button type="button" onClick={printReport} disabled={!report} className={toolButton}>

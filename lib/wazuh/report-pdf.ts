@@ -10,16 +10,19 @@ import { sectionHasContent, skippedSections } from './report-sections';
 // Real PDF export of a saved report, built on the server with pdfmake (text stays selectable and
 // searchable). Mirrors the HTML export in report-export.ts. No network or disk access is allowed
 // while rendering; fonts are loaded once from the pdfmake package.
+//
+// The page furniture below — engine, documentFor, header, table, stats and friends — is also what
+// attack-pdf.ts builds on, so every PDF the dashboard sends out looks like the same document.
 
-type Org = { orgName: string; timezone: string };
-type Node = Record<string, unknown> | string | Node[];
+export type Org = { orgName: string; timezone: string };
+export type Node = Record<string, unknown> | string | Node[];
 
 const nodeRequire = createRequire(import.meta.url);
 
-const BRAND = '#f16825';
+export const BRAND = '#0b8ca6';
 const NAVY = '#152d52';
-const MUTED = '#64748b';
-const BORDER = '#e2e8f0';
+export const MUTED = '#64748b';
+export const BORDER = '#e2e8f0';
 const SEV_COLOR: Record<string, string> = { critical: '#e20a0a', high: '#f97316', medium: '#c9a900', low: '#22a34a' };
 const PRIORITY_COLOR = { P1: '#b00000', P2: '#f97316', P3: '#c9a900' } as const;
 const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
@@ -29,11 +32,11 @@ const pct = (value: number, total: number) => (total ? `${((value / total) * 100
 const levelSeverity = (level: number) => (level >= 12 ? 'critical' : level >= 8 ? 'high' : level >= 4 ? 'medium' : 'low');
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 // Long unbroken tokens (log lines, URLs) would overflow a table cell; a zero-width space lets them wrap.
-const wrap = (text: string, max = 1500) => (text.length > max ? `${text.slice(0, max)}…` : text).replace(/(\S{40})/g, '$1​');
+export const wrap = (text: string, max = 1500) => (text.length > max ? `${text.slice(0, max)}…` : text).replace(/(\S{40})/g, '$1​');
 
 let pdfmake: any = null;
 
-function engine() {
+export function engine() {
   if (pdfmake) return pdfmake;
   // Resolved from the working directory: the bundler rewrites require.resolve paths. The standalone
   // build copies these files (next.config.mjs outputFileTracingIncludes).
@@ -50,7 +53,7 @@ function engine() {
   return pdfmake;
 }
 
-function dateFormat(timezone: string) {
+export function dateFormat(timezone: string) {
   const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
   let format: Intl.DateTimeFormat;
   try {
@@ -63,13 +66,13 @@ function dateFormat(timezone: string) {
 
 // --- Building blocks --------------------------------------------------------------------------
 
-const heading = (text: string, sub?: string): Node[] => [{ text, style: 'h2', headlineLevel: 1, margin: [0, 14, 0, sub ? 1 : 6] }, ...(sub ? [{ text: sub, style: 'sub', margin: [0, 0, 0, 6] }] : [])];
-const levelChip = (level: number): Node => ({ text: ` L${level} `, color: '#ffffff', background: SEV_COLOR[levelSeverity(level)], bold: true, fontSize: 8 });
+export const heading = (text: string, sub?: string): Node[] => [{ text, style: 'h2', headlineLevel: 1, margin: [0, 14, 0, sub ? 1 : 6] }, ...(sub ? [{ text: sub, style: 'sub', margin: [0, 0, 0, 6] }] : [])];
+export const levelChip = (level: number): Node => ({ text: ` L${level} `, color: '#ffffff', background: SEV_COLOR[levelSeverity(level)], bold: true, fontSize: 8 });
 const sevText = (key: string): Node => ({ text: cap(key), color: SEV_COLOR[key] ?? MUTED, bold: true });
 const nameList = (items: Array<{ name?: string; ip?: string; count: number }> | undefined) =>
   (items?.length ? items.map((item) => `${item.name ?? item.ip} (${fmt(item.count)})`).join(', ') : '\u2014');
 
-function stats(items: Array<[string, string, string?]>): Node {
+export function stats(items: Array<[string, string, string?]>): Node {
   const cells = items.map(([label, value, hint]) => ({
     stack: [{ text: label, style: 'statLabel' }, { text: value, style: 'statValue' }, ...(hint ? [{ text: hint, style: 'statHint' }] : [])],
     margin: [6, 5, 6, 5]
@@ -77,7 +80,7 @@ function stats(items: Array<[string, string, string?]>): Node {
   return { table: { widths: cells.map(() => '*'), body: [cells] }, layout: { hLineColor: () => BORDER, vLineColor: () => BORDER, hLineWidth: () => 0.6, vLineWidth: () => 0.6 }, margin: [0, 0, 0, 4] };
 }
 
-function table(head: Array<string | [string, 'right']>, rows: Node[][], widths?: Array<string | number>, empty = 'Nothing in this period.'): Node {
+export function table(head: Array<string | [string, 'right']>, rows: Node[][], widths?: Array<string | number>, empty = 'Nothing in this period.'): Node {
   if (!rows.length) return { text: empty, style: 'muted', margin: [0, 2, 0, 4] };
   const right = head.map((cell) => Array.isArray(cell));
   return {
@@ -98,7 +101,7 @@ function table(head: Array<string | [string, 'right']>, rows: Node[][], widths?:
 
 const ruleCell = (description: string, meta: string): Node => ({ stack: [description, { text: meta, style: 'mono' }] });
 
-function header(org: Org, kindLabel: string, title: string, meta: Array<[string, string]>, accent = BRAND): Node[] {
+export function header(org: Org, kindLabel: string, title: string, meta: Array<[string, string]>, accent = BRAND): Node[] {
   return [
     { text: `Security Operations Center · ${kindLabel}`.toUpperCase(), color: accent, bold: true, fontSize: 8, characterSpacing: 0.4 },
     { text: title, style: 'h1' },
@@ -107,7 +110,7 @@ function header(org: Org, kindLabel: string, title: string, meta: Array<[string,
   ];
 }
 
-function documentFor(content: Node[], title: string, org: Org) {
+export function documentFor(content: Node[], title: string, org: Org) {
   return {
     info: { title, author: 'SOC Dashboard', subject: 'Security report', creator: 'SOC Dashboard (Wazuh)' },
     pageSize: 'A4',
@@ -349,9 +352,9 @@ function escalationContent(record: ArchiveRecord & { escalation: EscalationData;
 
 // Glyphs Roboto lacks (saved titles contain "→"), swapped for ones it has.
 const GLYPHS: Array<[RegExp, string]> = [[/[→⇒➜]/g, '–'], [/[←]/g, '–']];
-const fixGlyphs = (text: string) => GLYPHS.reduce((value, [pattern, to]) => value.replace(pattern, to), text);
+export const fixGlyphs = (text: string) => GLYPHS.reduce((value, [pattern, to]) => value.replace(pattern, to), text);
 
-function sanitize(node: unknown): unknown {
+export function sanitize(node: unknown): unknown {
   if (typeof node === 'string') return fixGlyphs(node);
   if (Array.isArray(node)) return node.map(sanitize);
   if (node && typeof node === 'object') {

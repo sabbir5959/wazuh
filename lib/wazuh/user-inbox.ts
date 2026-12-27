@@ -69,6 +69,7 @@ export type NotifyInput = {
   incidentId: string;
   incidentTitle: string;
   text: string;
+  href?: string;
 };
 
 /**
@@ -89,6 +90,7 @@ export async function notifyUser(input: NotifyInput): Promise<void> {
         incidentId: input.incidentId,
         incidentTitle: clip(input.incidentTitle),
         text: clip(input.text),
+        ...(input.href ? { href: input.href } : {}),
         readAt: null
       });
       // Trim this recipient only, so a quiet analyst keeps their history while a busy one rolls over.

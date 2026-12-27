@@ -54,9 +54,14 @@ function countLine({ group, suppressed }: Delivery) {
 }
 
 /** The same facts for every destination, in plain text. */
-function textLines(delivery: Delivery, context: SendContext) {
+/**
+ * The shared plain-text block. `withLink` is off for email: a dashboard address in a message that
+ * can be forwarded, archived or read outside the network is a link most recipients cannot open
+ * anyway. Telegram and syslog keep it -- those stay inside the team.
+ */
+function textLines(delivery: Delivery, context: SendContext, withLink = true) {
   const { group } = delivery;
-  const link = alertsLink(context.dashboardUrl, group);
+  const link = withLink ? alertsLink(context.dashboardUrl, group) : undefined;
   return [
     `${group.description}`,
     `Agent: ${group.agent}`,
@@ -516,7 +521,7 @@ const SENDERS: Record<string, Sender> = {
       : [
           context.test ? 'This is a test message from the Wazuh SOC dashboard. Alert emails will look like this.' : 'Wazuh alerts, grouped by rule and agent.',
           '',
-          ...deliveries.flatMap((delivery) => [...textLines(delivery, context), '']),
+          ...deliveries.flatMap((delivery) => [...textLines(delivery, context, false), '']),
           'Sent by the Wazuh SOC dashboard.'
         ].join('\n');
     const result = await sendMail({ to, cc, subject, text: body });

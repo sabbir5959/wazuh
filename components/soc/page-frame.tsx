@@ -20,16 +20,12 @@ export function PageFrame({
 }) {
   return (
     <div className="space-y-5">
-      <header className={`flex flex-col gap-4 border-b border-white/10 pb-4 xl:flex-row xl:items-end xl:justify-between ${hideHeaderInPrint ? 'print:hidden' : ''}`}>
-        <div className="min-w-0 space-y-1">
-          {eyebrow ? <div className="text-sm font-medium text-brand-300">{eyebrow}</div> : null}
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold sm:text-2xl tracking-tight text-white">{title}</h1>
-            {help ? <HelpTip text={help} className="print:hidden" /> : null}
-          </div>
-        </div>
-        {actions}
-      </header>
+      {actions || help ? (
+        <header className={`flex flex-wrap items-center justify-end gap-3 border-b border-white/10 pb-4 ${hideHeaderInPrint ? 'print:hidden' : ''}`}>
+          {help ? <HelpTip text={help} className="mr-auto print:hidden" /> : null}
+          {actions}
+        </header>
+      ) : null}
       {children}
     </div>
   );

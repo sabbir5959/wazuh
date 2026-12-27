@@ -94,7 +94,7 @@ function FieldRow({ field, selected, open, onOpen, onToggle, rangeQuery, onFilte
         <button
           type="button"
           onClick={onToggle}
-          className={`shrink-0 rounded-md px-1.5 py-0.5 text-sm ${selected ? 'bg-white/[0.06] text-slate-300' : 'bg-brand-500 text-[#ffffff]'} opacity-0 transition group-hover:opacity-100 focus:opacity-100`}
+          className={`shrink-0 rounded-md px-1.5 py-0.5 text-sm ${selected ? 'bg-white/[0.06] text-slate-300' : 'bg-brand-500 text-[#04141b]'} opacity-0 transition group-hover:opacity-100 focus:opacity-100`}
         >
           {selected ? 'remove' : 'add'}
         </button>
@@ -170,7 +170,7 @@ export function FieldSidebar({ source, sources, onSourceChange, fields, loading,
               <div className="absolute right-0 top-full z-30 mt-2 w-44 space-y-0.5 rounded-md border border-white/10 bg-surface p-2 shadow-panel">
                 {presentGroups.map((group) => (
                   <label key={group} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-slate-300 hover:bg-white/[0.04]">
-                    <input type="checkbox" checked={types.includes(group)} onChange={(event) => setTypes((current) => event.target.checked ? [...current, group] : current.filter((item) => item !== group))} className="accent-[#f16825]" />
+                    <input type="checkbox" checked={types.includes(group)} onChange={(event) => setTypes((current) => event.target.checked ? [...current, group] : current.filter((item) => item !== group))} className="accent-brand-500" />
                     <span className="w-5 text-center font-mono text-sm text-slate-500">{TYPE_GROUPS[group].badge}</span>
                     {TYPE_GROUPS[group].label}
                   </label>

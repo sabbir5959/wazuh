@@ -61,7 +61,7 @@ function DailyReportCard() {
       {error ? <div className="text-sm text-red-300">{error}</div> : null}
 
       <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2.5 text-sm text-slate-300 hover:bg-white/[0.04]">
-        <input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} className="mt-0.5 h-4 w-4 accent-[#f16825]" />
+        <input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} className="mt-0.5 h-4 w-4 accent-brand-500" />
         <span className="inline-flex items-center gap-1.5">Write a report every day<HelpTip text="Off means no daily report is created. Reports you save by hand are not affected." /></span>
       </label>
 

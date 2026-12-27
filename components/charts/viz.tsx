@@ -2,7 +2,7 @@
 
 import { BarChart3 } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { CHART_COLORS, CHART_TOOLTIP_STYLE, OTHER_SERIES_COLOR } from '@/lib/chart-theme';
+import { CHART_COLORS, CHART_TOOLTIP_ITEM_STYLE, CHART_TOOLTIP_STYLE, OTHER_SERIES_COLOR } from '@/lib/chart-theme';
 import { HelpTip } from '@/components/soc/help-tip';
 
 // Shared dashboard building blocks: panels, legends, donuts and time-series charts.
@@ -197,7 +197,7 @@ export function DonutPanel({ title, subtitle, help, rows, field, palette, colors
           <div className={layout === 'side' ? 'h-[220px] w-full sm:w-1/2' : 'h-[180px]'}>
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(value) => Number(value).toLocaleString()} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} itemStyle={CHART_TOOLTIP_ITEM_STYLE} formatter={(value) => Number(value).toLocaleString()} />
                 <Pie
                   data={folded}
                   dataKey="count"

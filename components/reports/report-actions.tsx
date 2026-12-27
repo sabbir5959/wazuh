@@ -68,7 +68,7 @@ export function ExportMenu({ id, compact = false }: { id: string; compact?: bool
         aria-haspopup="menu"
         aria-expanded={open}
         title="Export / download"
-        className={compact ? 'inline-flex items-center gap-0.5 rounded p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white' : 'inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-600'}
+        className={compact ? 'inline-flex items-center gap-0.5 rounded p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white' : 'inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-xs font-medium text-[#04141b] hover:bg-brand-600'}
       >
         <Download className={compact ? 'h-4 w-4' : 'h-3.5 w-3.5'} />{compact ? null : 'Export / Download'}<ChevronDown className="h-3.5 w-3.5" />
       </button>
@@ -266,8 +266,8 @@ function EmailDialog({ record, onClose, onSent }: { record: ArchiveRecord; onClo
               {smtp ? (
                 <div className="flex flex-wrap items-center gap-4 text-sm text-slate-300">
                   <span className="text-slate-500">Attach:</span>
-                  <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.pdf} onChange={(event) => setForm({ ...form, pdf: event.target.checked })} className="h-4 w-4 accent-[#f16825]" />PDF report</label>
-                  <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.csv} onChange={(event) => setForm({ ...form, csv: event.target.checked })} className="h-4 w-4 accent-[#f16825]" />CSV {record.kind === 'escalation' ? '(evidence events)' : '(tables)'}</label>
+                  <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.pdf} onChange={(event) => setForm({ ...form, pdf: event.target.checked })} className="h-4 w-4 accent-brand-500" />PDF report</label>
+                  <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.csv} onChange={(event) => setForm({ ...form, csv: event.target.checked })} className="h-4 w-4 accent-brand-500" />CSV {record.kind === 'escalation' ? '(evidence events)' : '(tables)'}</label>
                 </div>
               ) : null}
               {error ? <div className="text-sm text-red-300">{error}</div> : null}
@@ -283,7 +283,7 @@ function EmailDialog({ record, onClose, onSent }: { record: ArchiveRecord; onClo
               {!smtp ? <button type="button" onClick={() => void copyMessage()} className={button}>{copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}{copied ? 'Copied' : 'Copy message'}</button> : null}
             </div>
             {smtp ? (
-              <button type="button" onClick={() => void send()} disabled={busy || !splitList(form.to).length || !form.subject.trim() || !form.message.trim()} className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50">
+              <button type="button" onClick={() => void send()} disabled={busy || !splitList(form.to).length || !form.subject.trim() || !form.message.trim()} className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-[#04141b] hover:bg-brand-600 disabled:opacity-50">
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}Send email
               </button>
             ) : null}

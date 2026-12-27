@@ -10,7 +10,7 @@ export const fmt = (value: number) => value.toLocaleString();
 export const pct = (value: number, digits = 1) => `${(value * 100).toFixed(digits)}%`;
 
 // Tiny trend line; the hover title gives the min / max so it is not color- or shape-only.
-export function Sparkline({ values, width = 96, height = 24, color = '#f16825' }: { values: number[]; width?: number; height?: number; color?: string }) {
+export function Sparkline({ values, width = 96, height = 24, color = '#10bfdd' }: { values: number[]; width?: number; height?: number; color?: string }) {
   if (values.length < 2) return <span className="text-xs text-slate-600">—</span>;
   const max = Math.max(...values, 1);
   const step = width / (values.length - 1);

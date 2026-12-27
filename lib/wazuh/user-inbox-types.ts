@@ -3,7 +3,7 @@
 import type { IncidentProgress, IncidentStatus } from './incident-types';
 import type { SeverityLabel } from './types';
 
-export const INBOX_KINDS = ['assigned', 'unassigned', 'status', 'severity', 'note'] as const;
+export const INBOX_KINDS = ['assigned', 'unassigned', 'status', 'severity', 'note', 'advisory'] as const;
 export type InboxKind = (typeof INBOX_KINDS)[number];
 
 export const KIND_LABELS: Record<InboxKind, string> = {
@@ -11,7 +11,8 @@ export const KIND_LABELS: Record<InboxKind, string> = {
   unassigned: 'Taken off you',
   status: 'Status changed',
   severity: 'Severity changed',
-  note: 'New note'
+  note: 'New note',
+  advisory: 'New advisory'
 };
 
 export type InboxItem = {
@@ -25,6 +26,8 @@ export type InboxItem = {
   incidentId: string;
   incidentTitle: string;
   text: string;
+  /** Where the item leads. Incidents leave it out; anything else (an advisory) sets it. */
+  href?: string;
   readAt: string | null;
 };
 

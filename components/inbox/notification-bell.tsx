@@ -66,7 +66,7 @@ export function NotificationBell() {
       >
         <Bell className="h-5 w-5" />
         {unread ? (
-          <span className="absolute -right-1 -top-1 inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-brand-500 px-1 text-[10px] font-semibold text-white">
+          <span className="absolute -right-1 -top-1 inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-brand-500 px-1 text-[10px] font-semibold text-[#04141b]">
             {unread > 99 ? '99+' : unread}
           </span>
         ) : null}
@@ -85,7 +85,7 @@ export function NotificationBell() {
             <ul className="max-h-80 divide-y divide-white/5 overflow-y-auto">
               {inbox.items.slice(0, PREVIEW).map((item) => (
                 <li key={item.id}>
-                  <Link href={`/incidents/${item.incidentId}`} className={`block px-3 py-2.5 hover:bg-white/[0.04] ${item.readAt ? '' : 'bg-brand-500/[0.05]'}`}>
+                  <Link href={item.href ?? `/incidents/${item.incidentId}`} className={`block px-3 py-2.5 hover:bg-white/[0.04] ${item.readAt ? '' : 'bg-brand-500/[0.05]'}`}>
                     <div className="flex items-baseline gap-2">
                       <span className="truncate text-xs text-brand-200">{KIND_LABELS[item.kind] ?? item.kind}</span>
                       <span className="ml-auto shrink-0 font-mono text-[11px] text-slate-500">{item.incidentId}</span>

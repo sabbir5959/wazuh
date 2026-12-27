@@ -119,7 +119,7 @@ export function EscalationPage() {
                   <div className="mt-1 grid gap-2">
                     {PRIORITIES.map((item) => (
                       <label key={item.value} className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm ${note.priority === item.value ? 'border-brand-500/40 bg-brand-500/10' : 'border-white/10'}`}>
-                        <input type="radio" name="priority" checked={note.priority === item.value} onChange={() => change({ priority: item.value })} className="mt-0.5 accent-[#f16825]" />
+                        <input type="radio" name="priority" checked={note.priority === item.value} onChange={() => change({ priority: item.value })} className="mt-0.5 accent-brand-500" />
                         <span><span className="font-medium text-slate-100">{item.label}</span><span className="block text-xs text-slate-500">{item.hint}</span></span>
                       </label>
                     ))}

@@ -184,7 +184,7 @@ export function ReportArchivePage() {
               onClick={() => void finishDay()}
               disabled={finishing}
               title="Write today\u2019s report up to now, read it through, then email it"
-              className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-sm font-medium text-[#04141b] hover:bg-brand-600 disabled:opacity-40"
             >
               {finishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}Finish today&rsquo;s report
             </button>

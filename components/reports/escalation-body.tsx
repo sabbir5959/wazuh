@@ -52,7 +52,7 @@ function GroupCard({ group, when, selected, onToggle }: { group: EscalationGroup
   return (
     <div className={`rounded-md border p-4 ${selected === false ? 'border-white/5 opacity-50' : 'border-white/10 bg-white/[0.02]'}`}>
       <div className="flex items-start gap-3">
-        {onToggle ? <input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Include rule ${group.ruleId}`} className="mt-1 h-4 w-4 shrink-0 accent-[#f16825]" /> : null}
+        {onToggle ? <input type="checkbox" checked={selected} onChange={onToggle} aria-label={`Include rule ${group.ruleId}`} className="mt-1 h-4 w-4 shrink-0 accent-brand-500" /> : null}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <LevelBadge level={group.level} />

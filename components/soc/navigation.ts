@@ -8,6 +8,7 @@ import {
   Bug,
   Bell,
   ClipboardList,
+  Crosshair,
   FileClock,
   FileSearch,
   FolderTree,
@@ -17,6 +18,7 @@ import {
   LifeBuoy,
   SlidersHorizontal,
   Network,
+  Newspaper,
   Radar,
   ScrollText,
   ShieldCheck,
@@ -75,13 +77,15 @@ export const SOC_NAV_GROUPS: SocNavGroup[] = [
       { label: 'Vulnerability Detection', href: '/vulnerabilities', description: 'Exposure tracking', icon: Shield },
       { label: 'Malware Detection', href: '/malware', description: 'Suspicious files and processes', icon: Bug },
       { label: 'File Integrity Monitoring', href: '/fim', description: 'File changes and alerts', icon: FolderTree },
+      { label: 'Attack Types', href: '/attacks', description: 'Brute force, RCE, injection \u2014 how much of each', icon: Crosshair },
       { label: 'MITRE ATT&CK', href: '/mitre', description: 'Technique mapping', icon: Swords }
     ]
   },
   {
     label: 'Intelligence',
     items: [
-      { label: 'Threat Intelligence', href: '/threat-intelligence', description: 'IOC and enrichment views', icon: Brain }
+      { label: 'Threat Intelligence', href: '/threat-intelligence', description: 'IOC and enrichment views', icon: Brain },
+      { label: 'Daily Advisories', href: '/advisories', description: "Newly exploited CVEs, fresh advisories and what of it is ours", icon: Newspaper }
     ]
   },
   {

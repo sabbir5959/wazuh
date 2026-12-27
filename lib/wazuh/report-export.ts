@@ -42,8 +42,8 @@ export function exportFileName(record: ArchiveRecord, format: ExportFormat) {
 const CSS = `
 *{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#1c2533;font:14px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .page{max-width:1000px;margin:0 auto;padding:32px 24px}
-header.top{border-bottom:3px solid #f16825;padding-bottom:16px;margin-bottom:20px}
-.org{color:#f16825;font-weight:600;font-size:13px;letter-spacing:.02em}
+header.top{border-bottom:3px solid #0b8ca6;padding-bottom:16px;margin-bottom:20px}
+.org{color:#0b8ca6;font-weight:600;font-size:13px;letter-spacing:.02em}
 h1{margin:4px 0 8px;font-size:24px;color:#152d52}
 h2{margin:0 0 4px;font-size:16px;color:#152d52}
 .sub{color:#64748b;font-size:12.5px;margin:0 0 12px}

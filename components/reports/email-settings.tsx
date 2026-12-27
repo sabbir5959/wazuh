@@ -100,7 +100,7 @@ export function EmailSettingsCard() {
 
       <div className="space-y-2 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2.5">
         <label className="flex cursor-pointer items-start gap-2.5 text-sm text-slate-300">
-          <input type="checkbox" checked={form.dailyEnabled} onChange={(event) => setForm({ ...form, dailyEnabled: event.target.checked })} className="mt-0.5 h-4 w-4 accent-[#f16825]" />
+          <input type="checkbox" checked={form.dailyEnabled} onChange={(event) => setForm({ ...form, dailyEnabled: event.target.checked })} className="mt-0.5 h-4 w-4 accent-brand-500" />
           <span className="inline-flex flex-wrap items-center gap-1.5">
             Email the daily report to them automatically
             <HelpTip text="Sent with the PDF attached as soon as the report is written. Nobody has to click anything." />

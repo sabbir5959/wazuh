@@ -316,7 +316,7 @@ export function ManagementPage() {
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
                 {needsSpace ? (
-                  <button type="button" onClick={() => setFreeSpaceOpen(true)} disabled={!canFix || busyAction !== null} className={`${fixButton} bg-brand-500 text-white hover:bg-brand-600`}>
+                  <button type="button" onClick={() => setFreeSpaceOpen(true)} disabled={!canFix || busyAction !== null} className={`${fixButton} bg-brand-500 text-[#04141b] hover:bg-brand-600`}>
                     <Trash2 className="h-4 w-4" />Free space{storage?.freeToClearBytes ? ` — need ${bytes(storage.freeToClearBytes)}` : ''}
                   </button>
                 ) : null}

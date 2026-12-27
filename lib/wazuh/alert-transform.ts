@@ -85,7 +85,6 @@ export function mapAlertDocument(document: Record<string, unknown>): AlertRow {
     'data.id'
   ]);
   const fullLog = pickFirst(document, ['full_log', 'data.full_log', 'data.message', 'message', 'data.log', 'log', 'data.description', 'description']);
-  const descriptionToShow = fullLog !== 'N/A' && fullLog.length > ruleDescription.length ? fullLog : ruleDescription || 'N/A';
   const sourceIp = pickFirst(document, [
     'data.source_address',
     'source_address',
@@ -192,7 +191,9 @@ export function mapAlertDocument(document: Record<string, unknown>): AlertRow {
     severity,
     severityLevel: level,
     ruleId,
-    ruleDescription: descriptionToShow,
+    // The rule's own name, never the raw line. A table column holding four thousand characters of
+    // firewall log is unreadable, and the log has a place of its own in the detail panel.
+    ruleDescription: ruleDescription || 'N/A',
     fullLog: fullLog === 'N/A' ? ruleDescription || 'No log available' : fullLog,
     sourceIp,
     destinationIp,

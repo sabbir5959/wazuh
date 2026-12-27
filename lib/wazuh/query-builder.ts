@@ -4,6 +4,22 @@ import { severityLevelsForFilter } from './severity';
 import { histogramFor, rangeClause, windowOrDefault } from './time-window';
 
 export const DEFAULT_ALERT_FIELDS = [
+  // The raw line the agent shipped. Without it an alert from a product whose decoder extracted
+  // nothing — and that is most appliance logs — arrives with a rule name and no evidence: the
+  // detail panel can only say what the rule is called, never what actually happened.
+  'full_log',
+  'data.full_log',
+  'message',
+  'data.message',
+  // Every decoded field, whatever the decoder chose to call it. The named entries below stay
+  // because the table reads specific ones by name, but this is what makes the detail complete
+  // for a product nobody wrote a mapping for.
+  'data.*',
+  'location',
+  'predecoder.hostname',
+  'predecoder.program_name',
+  'manager.name',
+  'id',
   'timestamp',
   '@timestamp',
   'decoder.name',

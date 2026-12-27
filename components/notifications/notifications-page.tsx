@@ -217,7 +217,7 @@ export function NotificationsPage() {
                 : 'Nothing is being forwarded yet'}
             </div>
             {canEdit ? (
-              <button type="button" onClick={() => setPicking(true)} className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
+              <button type="button" onClick={() => setPicking(true)} className="inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-[#04141b] hover:bg-brand-600">
                 <Plus className="h-4 w-4" /> Add connection
               </button>
             ) : null}
@@ -290,7 +290,7 @@ export function NotificationsPage() {
                   Nothing is being forwarded. Add a destination — Slack, Discord, PagerDuty, Teams, Telegram, a webhook, email or syslog — then name the Wazuh rules it should receive.
                 </p>
                 {canEdit ? (
-                  <button type="button" onClick={() => setPicking(true)} className="mt-4 inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
+                  <button type="button" onClick={() => setPicking(true)} className="mt-4 inline-flex items-center gap-2 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-[#04141b] hover:bg-brand-600">
                     <Plus className="h-4 w-4" /> Add your first connection
                   </button>
                 ) : null}

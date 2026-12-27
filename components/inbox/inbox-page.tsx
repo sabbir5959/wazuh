@@ -144,7 +144,7 @@ export function InboxPage() {
                     <div className="flex flex-wrap items-start gap-x-2.5 gap-y-1.5">
                       {item.readAt ? null : <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400" aria-label="unread" />}
                       <KindBadge kind={item.kind} />
-                      <Link href={`/incidents/${item.incidentId}`} className="min-w-0 flex-1 text-sm text-slate-200 hover:text-brand-200">
+                      <Link href={item.href ?? `/incidents/${item.incidentId}`} className="min-w-0 flex-1 text-sm text-slate-200 hover:text-brand-200">
                         <span className="font-mono text-xs text-slate-500">{item.incidentId}</span> {item.incidentTitle}
                       </Link>
                       <span className="shrink-0 text-xs text-slate-500" title={new Date(item.at).toLocaleString()}>{timeAgo(item.at)}</span>

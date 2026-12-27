@@ -73,8 +73,10 @@ const PAGES: Array<{ prefix: string; module: ModuleKey; exact?: boolean }> = [
   { prefix: '/vulnerabilities', module: 'vulnerabilities' },
   { prefix: '/malware', module: 'malware' },
   { prefix: '/fim', module: 'fim' },
+  { prefix: '/attacks', module: 'mitre' },
   { prefix: '/mitre', module: 'mitre' },
   { prefix: '/threat-intelligence', module: 'threatIntel' },
+  { prefix: '/advisories', module: 'threatIntel' },
   { prefix: '/incidents', module: 'incidents' },
   { prefix: '/response', module: 'response' },
   { prefix: '/notifications', module: 'notifications' },
@@ -114,8 +116,13 @@ const APIS: Array<{ prefix: string; module: ModuleKey; readers?: ModuleKey[] }> 
   { prefix: '/api/vulnerabilities', module: 'vulnerabilities', readers: ['overview'] },
   { prefix: '/api/malware', module: 'malware', readers: ['overview'] },
   { prefix: '/api/fim', module: 'fim', readers: ['overview'] },
+  // Emailing the unblocked list goes out under the organisation's mailbox, so it is a reports
+  // right, not a read of the Attacks page. First match wins, so it must precede /api/attacks.
+  { prefix: '/api/attacks/unblocked/email', module: 'reports' },
+  { prefix: '/api/attacks', module: 'mitre', readers: ['overview'] },
   { prefix: '/api/mitre', module: 'mitre', readers: ['overview'] },
   { prefix: '/api/threat-intelligence', module: 'threatIntel' },
+  { prefix: '/api/advisories', module: 'threatIntel' },
   // Aggregate SOC numbers only (no incident detail), so the Shift handover page can show them.
   { prefix: '/api/incidents/metrics', module: 'incidents', readers: ['overview'] },
   { prefix: '/api/incidents', module: 'incidents' },

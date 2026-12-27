@@ -1,10 +1,11 @@
 import { requestIndexer } from './indexer-client';
 import { getRuleDefinitions, type RuleDefinition } from './manager-client';
 import { DENY_CLAUSE } from './network-analytics';
-import { anyTermClause, DESTINATION_IP_FIELDS, SOURCE_IP_FIELDS } from './query-builder';
+import { anyTermClause, DESTINATION_IP_FIELDS, DESTINATION_PORT_FIELDS, SOURCE_IP_FIELDS } from './query-builder';
 import { histogramFor, windowOrDefault, type TimeWindow } from './time-window';
 
 import { alertsSearchPath } from './indices';
+import { pathOf, SUPPRESSION_FILE } from './noise-suppression';
 // Per-rule statistics for the Rules and Noise Analysis pages. One indexer query covers the selected
 // window plus an equally long window right before it, so every rule gets a "change vs previous" figure.
 
@@ -233,6 +234,55 @@ export type NoiseSuggestion = {
   file: string | null;
   snippet: string | null;
   notes: string[];
+  /**
+   * What the dashboard needs to make this edit itself, rather than leaving it as a paste job.
+   * Only set where the edit lands in a file we can write — the noise file under etc/rules. An ossec.conf
+   * change is on the agent, outside the Manager API's ruleset endpoints, so it stays copy-only.
+   */
+  apply: {
+    ruleId: string;
+    label: string;
+    childId: string;
+    count: number;
+    /**
+     * What to keep watching for once the per-event alert is gone. Silencing a rule outright trades
+     * the noise for a blind spot: the same events that are worthless one at a time are worth an
+     * alert when one source produces hundreds of them in minutes. Null where a composite rule
+     * would not help — see `correlationFor`.
+     */
+    correlation: NoiseCorrelation | null;
+    /** Distinct source addresses behind the rule; 0 means a per-source rule cannot work. */
+    sources: number;
+  } | null;
+};
+
+/** A Wazuh composite rule: fires when `frequency` matches of the silenced rule share a source within `timeframe` seconds. */
+export type NoiseCorrelation = {
+  frequency: number;
+  timeframe: number;
+  level: number;
+  /** Seconds to stay quiet after firing. 0 leaves the tag out. */
+  ignore: number;
+  /** 'source' groups by source address; 'any' counts the events however they arrive. */
+  scope: 'source' | 'any';
+  /** Why these numbers, for the confirmation screen. */
+  basis: string;
+};
+
+/**
+ * The spread behind the volume. 190,000 alerts from one host is a different problem from 190,000
+ * across 40,000 hosts, and the second is the one where silencing every event individually still
+ * leaves a burst worth alerting on. Without this the page can only offer to hide the number.
+ */
+export type TrafficShape = {
+  /** Distinct source addresses seen in the window. */
+  sources: number;
+  topSources: Array<{ key: string; count: number }>;
+  /** Distinct destination ports, and the busiest of them. */
+  ports: number;
+  topPorts: Array<{ key: string; count: number }>;
+  /** Events a minute from the single busiest source, averaged over the window. */
+  busiestPerMinute: number;
 };
 
 export type NoiseCandidate = RuleStat & {
@@ -241,6 +291,8 @@ export type NoiseCandidate = RuleStat & {
   custom: boolean | null;
   ruleFile: string | null;
   topPaths: Array<{ key: string; count: number }>;
+  /** Null for rules that carry no addresses, such as file integrity events. */
+  traffic: TrafficShape | null;
   suggestion: NoiseSuggestion;
 };
 
@@ -293,7 +345,64 @@ function score(rule: RuleStat) {
   return { points: Math.max(0, Math.min(100, points)), reasons };
 }
 
-function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Array<{ key: string; count: number }>, childId: number, agentName?: string | null): NoiseSuggestion {
+/** 10, 20, 25, 50, 100 — a threshold someone can argue with is better than 73. */
+function roundUpNicely(value: number) {
+  for (const step of [10, 20, 25, 50, 100]) if (value <= step) return step;
+  return 100;
+}
+
+/**
+ * Thresholds for the companion alert, taken from how the traffic actually behaves rather than from
+ * a round number. The busiest single source sets the bar: whatever it does in a normal five
+ * minutes has to pass without alerting, so the rule only speaks up for something several times
+ * heavier than today's worst offender.
+ *
+ * Returns null when a composite rule would not earn its place — a handful of sources means the
+ * volume is concentrated, and a frequency rule on the same source would simply re-raise the flood
+ * it was meant to replace. That case wants looking at, not suppressing, and `suggest` says so.
+ */
+function correlationFor(rule: RuleStat, traffic: TrafficShape | null): NoiseCorrelation | null {
+  const timeframe = 300;
+  const minutes = timeframe / 60;
+  // Stock Wazuh rules never go above 100, and analysisd keeps a bounded list of recent matches, so
+  // a threshold far beyond that would quietly never be reached.
+  const pick = (expected: number) => Math.min(Math.max(roundUpNicely(expected * 3), 10), 100);
+
+  if (traffic?.topSources.length && traffic.sources >= 5) {
+    const busiest = traffic.busiestPerMinute * minutes;
+    const frequency = pick(busiest);
+    return {
+      frequency,
+      timeframe,
+      level: 10,
+      ignore: 0,
+      scope: 'source',
+      basis: `${traffic.sources.toLocaleString()} different sources produced these. The busiest averages ${traffic.busiestPerMinute < 1 ? 'under one event' : `${round(traffic.busiestPerMinute, 1).toLocaleString()} events`} a minute, so ${frequency} from a single source in ${minutes} minutes is well clear of normal here.`
+    };
+  }
+
+  // A rule whose events carry no address can only be counted as a whole, and only where the
+  // ordinary rate leaves room for a threshold: at 600 an interval, no number under 100 means
+  // anything but "it is still happening".
+  if (!traffic?.topSources.length) {
+    const expected = rule.perHour * (timeframe / 3600);
+    if (expected * 3 > 100) return null;
+    const frequency = pick(expected);
+    return {
+      frequency,
+      timeframe,
+      level: 10,
+      ignore: 0,
+      scope: 'any',
+      basis: `These events carry no source address, so they can only be counted together. The rule averages ${round(expected, 1).toLocaleString()} every ${minutes} minutes, and ${frequency} in that time would be a clear break from it.`
+    };
+  }
+
+  // Concentrated in a handful of sources: a per-source threshold would re-raise the same flood.
+  return null;
+}
+
+function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Array<{ key: string; count: number }>, childId: number, agentName?: string | null, traffic?: TrafficShape | null): NoiseSuggestion {
   const label = cleanDescription(definition, rule.description);
   if (rule.level >= 12) {
     return {
@@ -301,6 +410,7 @@ function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Ar
       title: 'Investigate before suppressing',
       file: null,
       snippet: null,
+      apply: null,
       notes: [`Level ${rule.level} is critical. High volume here may be a real, ongoing attack or a misfiring rule; find the cause instead of hiding it.`]
     };
   }
@@ -313,15 +423,28 @@ function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Ar
       title: 'Stop monitoring these temporary files',
       file: agent ? `ossec.conf on ${agent}${agent === 'pso-siem-dc' ? ' (the manager)' : ''}, inside <syscheck>` : 'ossec.conf of the agents involved, inside <syscheck>',
       snippet: `<ignore type="sregex">${xmlEscape(pattern)}</ignore>`,
+      apply: null,
       notes: [`Matches the most frequent paths, e.g. ${topPaths[0].key}.`, 'Restart the Wazuh agent (or manager) after editing.']
     };
   }
+  const correlation = correlationFor(rule, traffic ?? null);
   const notes = [
     'Level 0 means the event is still decoded, but no alert is created.',
+    `Kept apart from local_rules.xml on purpose: ${SUPPRESSION_FILE} holds nothing but suppressions, so it stays readable as the list of what the SOC has silenced. The manager loads every file under etc/rules.`,
     'Pick an unused rule ID in the local range (100000–120000) if this one is taken.',
     'Test with /var/ossec/bin/wazuh-logtest, then restart the manager.'
   ];
   if (rule.blockedShare < 0.999 && rule.blockedShare >= 0.95) notes.unshift('A few events of this rule were not blocked; they would be hidden too.');
+  // Concentration is the interesting case: it is also the one where a composite rule cannot help,
+  // so say what the data shows instead of offering a control that would fire constantly.
+  if (traffic && traffic.topSources.length && traffic.sources < 5) {
+    notes.unshift(`All of this comes from ${traffic.sources === 1 ? `one address, ${traffic.topSources[0].key}` : `${traffic.sources} addresses`}. That concentration is worth explaining before it is silenced — a single host generating this much is usually misconfigured, not background noise.`);
+  }
+  if (correlation) {
+    notes.unshift(`The companion rule keeps the pattern visible: ${correlation.frequency} of these ${correlation.scope === 'source' ? 'from one source ' : ''}within ${correlation.timeframe / 60} minutes still raises a level ${correlation.level} alert. ${correlation.basis}`);
+  } else if (traffic && traffic.topSources.length === 0) {
+    notes.unshift('No companion rule is suggested: these events carry no source address to group on, and the rule fires too often for a plain count to mean anything.');
+  }
   // Scoping a child rule to one agent is not something Wazuh does cleanly, so say so rather than
   // let the snippet look narrower than it is.
   if (agentName && rule.agents > 1) notes.unshift(`This silences the rule for every agent, not just ${agentName}. It fired on ${rule.agents} agents in this window.`);
@@ -329,7 +452,7 @@ function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Ar
   return {
     kind: 'child-rule',
     title: definition?.custom ? 'Lower the level, or suppress with a child rule' : 'Suppress with a child rule',
-    file: '/var/ossec/etc/rules/local_rules.xml',
+    file: pathOf(SUPPRESSION_FILE),
     snippet: [
       '<group name="local,noise_suppression,">',
       `  <!-- ${xmlEscape(label)}: ~${rule.count.toLocaleString()} alerts in the analysed window -->`,
@@ -337,8 +460,20 @@ function suggest(rule: RuleStat, definition: RuleDefinition | null, topPaths: Ar
       `    <if_sid>${rule.ruleId}</if_sid>`,
       `    <description>Noise suppressed: ${xmlEscape(label)}</description>`,
       '  </rule>',
+      ...(correlation
+        ? [
+          '',
+          `  <!-- The per-event alert is gone; ${correlation.scope === 'source' ? 'a burst from one source' : 'a burst of them'} is not -->`,
+          `  <rule id="${childId + 1}" level="${correlation.level}" frequency="${correlation.frequency}" timeframe="${correlation.timeframe}">`,
+          `    <if_matched_sid>${childId}</if_matched_sid>`,
+          ...(correlation.scope === 'source' ? ['    <same_source_ip />'] : []),
+          `    <description>${xmlEscape(label)}: ${correlation.frequency}+${correlation.scope === 'source' ? ' from one source' : ''} in ${correlation.timeframe / 60} minutes</description>`,
+          '  </rule>'
+        ]
+        : []),
       '</group>'
     ].join('\n'),
+    apply: { ruleId: rule.ruleId, label, childId: String(childId), count: rule.count, correlation, sources: traffic?.sources ?? 0 },
     notes
   };
 }
@@ -356,18 +491,69 @@ export async function getNoiseReport(window: Partial<TimeWindow>, agent?: string
 
   const ids = scored.map((item) => item.rule.ruleId);
   const syscheckIds = scored.filter((item) => item.rule.groups.includes('syscheck')).map((item) => item.rule.ruleId);
-  const [definitions, pathResponse] = await Promise.all([
+  const networkIds = scored.filter((item) => !item.rule.groups.includes('syscheck')).map((item) => item.rule.ruleId);
+  const inWindow = [
+    { range: { timestamp: { gte: stats.window.start, lte: stats.window.end, format: 'strict_date_optional_time' } } },
+    ...(agent ? [anyTermClause(['agent.id'], agent)] : [])
+  ];
+  const [definitions, pathResponse, trafficResponse] = await Promise.all([
     getRuleDefinitions(ids).catch(() => ({} as Record<string, RuleDefinition | null>)),
     syscheckIds.length
       ? requestIndexer<SearchResponse>(alertsSearchPath(), {
         size: 0,
-        query: { bool: { filter: [{ range: { timestamp: { gte: stats.window.start, lte: stats.window.end, format: 'strict_date_optional_time' } } }, { terms: { 'rule.id': syscheckIds } }, ...(agent ? [anyTermClause(['agent.id'], agent)] : [])] } },
+        query: { bool: { filter: [...inWindow, { terms: { 'rule.id': syscheckIds } }] } },
         aggs: { rules: { terms: { field: 'rule.id', size: syscheckIds.length }, aggs: { paths: { terms: { field: 'syscheck.path', size: 5 } } } } }
       })
+      : Promise.resolve(null),
+    // One pass for every non-syscheck candidate. Decoders disagree on which field holds the
+    // address, so each candidate field is aggregated and the richest answer wins.
+    networkIds.length
+      ? requestIndexer<SearchResponse>(alertsSearchPath(), {
+        size: 0,
+        query: { bool: { filter: [...inWindow, { terms: { 'rule.id': networkIds } }] } },
+        aggs: {
+          rules: {
+            terms: { field: 'rule.id', size: networkIds.length },
+            aggs: {
+              ...Object.fromEntries(SOURCE_IP_FIELDS.flatMap((field, index) => [
+                [`src_${index}`, { terms: { field, size: 5 } }],
+                [`srcn_${index}`, { cardinality: { field } }]
+              ])),
+              ...Object.fromEntries(DESTINATION_PORT_FIELDS.flatMap((field, index) => [
+                [`port_${index}`, { terms: { field, size: 5 } }],
+                [`portn_${index}`, { cardinality: { field } }]
+              ]))
+            }
+          }
+        }
+      }).catch(() => null)
       : Promise.resolve(null)
   ]);
   const paths = new Map<string, Array<{ key: string; count: number }>>(
     ((pathResponse?.aggregations?.rules?.buckets ?? []) as Bucket[]).map((bucket) => [String(bucket.key), ((bucket.paths?.buckets ?? []) as Bucket[]).map((item) => ({ key: String(item.key), count: item.doc_count ?? 0 }))])
+  );
+  const windowMinutes = Math.max((Date.parse(stats.window.end) - Date.parse(stats.window.start)) / 60000, 1);
+  const traffic = new Map<string, TrafficShape>(
+    ((trafficResponse?.aggregations?.rules?.buckets ?? []) as Bucket[]).map((bucket) => {
+      // Whichever field a decoder actually filled is the one with buckets in it.
+      const pick = (prefix: string, count: number) => {
+        let best: Array<{ key: string; count: number }> = [];
+        for (let index = 0; index < count; index += 1) {
+          const rows = ((bucket[`${prefix}_${index}`]?.buckets ?? []) as Bucket[]).map((row) => ({ key: String(row.key), count: row.doc_count ?? 0 }));
+          if (rows.length > best.length) best = rows;
+        }
+        return best;
+      };
+      const widest = (prefix: string, count: number) => Math.max(0, ...Array.from({ length: count }, (_, index) => Number(bucket[`${prefix}_${index}`]?.value ?? 0)));
+      const topSources = pick('src', SOURCE_IP_FIELDS.length);
+      return [String(bucket.key), {
+        sources: widest('srcn', SOURCE_IP_FIELDS.length),
+        topSources,
+        ports: widest('portn', DESTINATION_PORT_FIELDS.length),
+        topPorts: pick('port', DESTINATION_PORT_FIELDS.length),
+        busiestPerMinute: topSources.length ? round(topSources[0].count / windowMinutes, 2) : 0
+      }];
+    })
   );
 
   // Only the name matters for the wording; a filtered view always has at least one bucket.
@@ -382,7 +568,8 @@ export async function getNoiseReport(window: Partial<TimeWindow>, agent?: string
       custom: definition ? definition.custom : null,
       ruleFile: definition ? `${definition.relativeDirname}/${definition.filename}` : null,
       topPaths,
-      suggestion: suggest(item.rule, definition, topPaths, 119901 + index, agentName)
+      traffic: traffic.get(item.rule.ruleId) ?? null,
+      suggestion: suggest(item.rule, definition, topPaths, 119901 + index, agentName, traffic.get(item.rule.ruleId) ?? null)
     };
   });
 

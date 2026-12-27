@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 // Recharts colors aligned with the dashboard palette. Axis, grid and tooltip colors
 // read theme CSS variables so charts follow dark/light mode.
 export const CHART_COLORS = {
-  primary: '#f16825',
-  primarySoft: '#f38650',
+  primary: '#10bfdd',
+  primarySoft: '#2fd8f0',
   navy: '#728197',
   axis: 'rgb(var(--slate-500))',
   grid: 'rgb(var(--slate-500) / 0.18)',
@@ -19,11 +19,21 @@ export const CHART_TOOLTIP_STYLE = {
   fontSize: 12
 } as const;
 
+// Recharts colours each tooltip row with the colour of the series it came from, and falls back to
+// black when the chart hands it none. A donut built from <Cell> elements is exactly that case, and
+// black is invisible on the dark surface — contentStyle's colour does not reach the row, because
+// Recharts writes its own inline colour on it. Charts whose series carry a colour keep it; only
+// the ones that cannot should pass this.
+export const CHART_TOOLTIP_ITEM_STYLE = {
+  color: 'rgb(var(--ink))'
+} as const;
+
 // Categorical series colors, fixed order (validated for CVD separation and contrast
-// against the light #ffffff and dark #0a1629 surfaces). Slot 1 is orange; slot 2 is
-// Royal Blue (light) / Innovation Blue (dark) from the secondary palette.
-const SERIES_LIGHT = ['#f16825', '#1650a0', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
-const SERIES_DARK = ['#d85d21', '#499cd6', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'];
+// against the light #ffffff and dark #0a1629 surfaces). Slot 1 is the accent cyan. Slot 2 was
+// a blue, which sat too close to it once the accent moved, so the violet and the blue traded
+// places: the first four slots — cyan, violet, green, amber — are the ones most charts use.
+const SERIES_LIGHT = ['#0b8ca6', '#6250d6', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#1650a0', '#e34948'];
+const SERIES_DARK = ['#22cfe8', '#9085e9', '#199e70', '#c98500', '#d55181', '#008300', '#499cd6', '#e66767'];
 export const OTHER_SERIES_COLOR = '#8a96a8';
 
 function readTheme(): 'dark' | 'light' {

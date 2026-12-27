@@ -71,7 +71,7 @@ export function DiscordScheduleCard() {
       ) : null}
 
       <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2.5 text-sm text-slate-300 hover:bg-white/[0.04]">
-        <input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} className="mt-0.5 h-4 w-4 accent-[#f16825]" />
+        <input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} className="mt-0.5 h-4 w-4 accent-brand-500" />
         <span className="inline-flex items-center gap-1.5">Post a summary automatically<HelpTip text="Turn this off to keep the schedule but stop posting." /></span>
       </label>
 

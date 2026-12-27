@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { AlertOctagon, Bug, ChevronLeft, ChevronRight, Info, Monitor, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { EmptyState } from '@/components/soc/empty-state';
 import { PageFrame } from '@/components/soc/page-frame';
@@ -99,9 +100,25 @@ function vulnOf(row: AlertRow) {
 }
 
 export function VulnerabilitiesPage() {
+  // Lets another page hand this one a starting filter, e.g. Daily Advisories linking a CVE it
+  // found on the estate straight to the hosts carrying it.
+  const query = useSearchParams();
+  const opening = useMemo<VulnerabilityFilters>(() => {
+    const patch: Partial<VulnerabilityFilters> = {};
+    for (const key of ['cve', 'agent', 'hostname', 'package', 'os'] as const) {
+      const value = query.get(key)?.trim();
+      if (value) patch[key] = value;
+    }
+    const severity = query.get('severity')?.trim().toLowerCase();
+    if (severity && (severity === 'all' || SEVERITIES.includes(severity as SeverityKey))) patch.severity = severity;
+    return { ...DEFAULT_FILTERS, ...patch };
+    // Read once, on open: afterwards the filter bar owns these, and re-reading would fight it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // `draft` follows the inputs; `filters` is what is queried, applied after a short typing pause.
-  const [draft, setDraft] = useState<VulnerabilityFilters>(DEFAULT_FILTERS);
-  const [filters, setFilters] = useState<VulnerabilityFilters>(DEFAULT_FILTERS);
+  const [draft, setDraft] = useState<VulnerabilityFilters>(opening);
+  const [filters, setFilters] = useState<VulnerabilityFilters>(opening);
   const [page, setPage] = useState(1);
   const [tick, setTick] = useState(0);
   const [state, setState] = useState<ApiState | null>(null);

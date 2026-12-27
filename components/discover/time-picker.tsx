@@ -91,7 +91,7 @@ function EndpointEditor({ label, value, roundUp, onChange }: { label: string; va
           {tab === 'absolute' ? (
             <div className="space-y-3">
               <input type="datetime-local" step="1" value={absolute} onChange={(event) => setAbsolute(event.target.value)} className={`${FIELD} w-full`} />
-              <button type="button" disabled={!Number.isFinite(Date.parse(absolute))} onClick={() => { onChange(new Date(absolute).toISOString()); setOpen(false); }} className="w-full rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-[#ffffff] hover:bg-brand-600 disabled:opacity-40">Set {label.toLowerCase()}</button>
+              <button type="button" disabled={!Number.isFinite(Date.parse(absolute))} onClick={() => { onChange(new Date(absolute).toISOString()); setOpen(false); }} className="w-full rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-[#04141b] hover:bg-brand-600 disabled:opacity-40">Set {label.toLowerCase()}</button>
             </div>
           ) : tab === 'relative' ? (
             <div className="space-y-3">
@@ -101,12 +101,12 @@ function EndpointEditor({ label, value, roundUp, onChange }: { label: string; va
                   {UNITS.map((item) => <option key={item} value={item}>{UNIT_LABELS[item].plural} ago</option>)}
                 </select>
               </div>
-              <button type="button" disabled={!(Number(amount) > 0)} onClick={() => { onChange(`now-${Math.floor(Number(amount))}${unit}`); setOpen(false); }} className="w-full rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-[#ffffff] hover:bg-brand-600 disabled:opacity-40">Set {label.toLowerCase()}</button>
+              <button type="button" disabled={!(Number(amount) > 0)} onClick={() => { onChange(`now-${Math.floor(Number(amount))}${unit}`); setOpen(false); }} className="w-full rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-[#04141b] hover:bg-brand-600 disabled:opacity-40">Set {label.toLowerCase()}</button>
             </div>
           ) : (
             <div className="space-y-3">
               <p className="text-sm text-slate-400">Setting the time to &quot;now&quot; means that on every refresh this time will be set to the time of the refresh.</p>
-              <button type="button" onClick={() => { onChange('now'); setOpen(false); }} className="w-full rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-[#ffffff] hover:bg-brand-600">Set {label.toLowerCase()} to now</button>
+              <button type="button" onClick={() => { onChange('now'); setOpen(false); }} className="w-full rounded-md bg-brand-500 px-3 py-2 text-sm font-medium text-[#04141b] hover:bg-brand-600">Set {label.toLowerCase()} to now</button>
             </div>
           )}
         </div>

@@ -64,8 +64,11 @@ export function reportText(record: ArchiveRecord, org: { timezone: string }, lin
   return lines.join('\n');
 }
 
-/** Short cover note for an email; the attached PDF carries the details. */
-export function emailBody(record: ArchiveRecord, org: { timezone: string }, link?: string, sender?: string) {
+/**
+ * Short cover note for an email; the attached PDF carries the details. No dashboard link: an
+ * address inside the network is one most recipients of a forwarded report cannot open.
+ */
+export function emailBody(record: ArchiveRecord, org: { timezone: string }, sender?: string) {
   const when = formatter(org.timezone);
   const period = `${when(record.window.start)} – ${when(record.window.end)} (${org.timezone})`;
   const lines = ['Hi,', ''];
@@ -84,7 +87,6 @@ export function emailBody(record: ArchiveRecord, org: { timezone: string }, link
     }
   }
   lines.push('', 'Full details are in the attached PDF.');
-  if (link) lines.push(`Online: ${link}`);
   if (sender) lines.push('', `— ${sender}`);
   return lines.join('\n');
 }
