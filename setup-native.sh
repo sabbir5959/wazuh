@@ -12,8 +12,10 @@
 # This is the way to run it when Docker cannot reach the Wazuh host: containers live in a VM whose
 # traffic some VPN clients do not carry, while a plain process on the Mac uses the Mac's own routes.
 #
-# Both services come back on their own after a reboot (auto-login must be on) and after a crash.
-# .env.local is backed up before its URLs are adjusted; nothing else of yours is touched.
+# It makes the SSH key, puts it on the Wazuh host, writes both launchd services and builds the app,
+# so this is the only script a fresh Mac needs. Both services come back on their own after a reboot
+# (auto-login must be on) and after a crash. .env.local is backed up before its URLs are adjusted;
+# nothing else of yours is touched.
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -36,7 +38,7 @@ die()  { printf '\n\033[1;31mStopped:\033[0m %s\n' "$1" >&2; exit 1; }
 [ "$(uname -s)" = "Darwin" ] || die "This script sets up launchd services, so it is macOS only."
 [ -f .env.local ] || die "No .env.local here. Copy it from the laptop first."
 
-# The Wazuh host: the argument, or what setup-tunnel.sh already wrote into .env.
+# The Wazuh host: the argument, or WAZUH_SSH_TARGET if .env already names it.
 TARGET="${1:-}"
 [ -z "$TARGET" ] && [ -f .env ] && TARGET="$(grep -E '^WAZUH_SSH_TARGET=' .env | tail -1 | cut -d= -f2- | tr -d '"'"'"'' | tr -d ' ')"
 [ -n "$TARGET" ] || die "Give the SSH login for the Wazuh host:  ./setup-native.sh wazuh-user@172.17.106.6"
@@ -100,11 +102,43 @@ NPM="$(dirname "$NODE")/npm"
 # --- 3. The tunnel -----------------------------------------------------------------------------------
 
 step "SSH to $SSH_HOST"
-[ -f "$KEY" ] || die "No SSH key at $KEY. Run ./setup-tunnel.sh $TARGET first — it makes one and puts it on the host."
-ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KNOWN_HOSTS" \
-  -o ConnectTimeout=10 "$TARGET" 'echo ok' >/dev/null 2>&1 \
-  || die "the key at $KEY does not log in to $TARGET. Run ./setup-tunnel.sh $TARGET first."
-ok "key login works"
+nc -z -G 5 "$SSH_HOST" 22 >/dev/null 2>&1 || die "port 22 on $SSH_HOST is closed — is the VPN up, and is this the right host?"
+
+# A passphrase-free key of this machine's own: launchd starts the tunnel with nobody to type one.
+if [ -f "$KEY" ]; then
+  ok "using the key at $KEY"
+else
+  ssh-keygen -t ed25519 -N '' -C "wazuh-dashboard@$(hostname -s)" -f "$KEY"
+  ok "created $KEY"
+fi
+
+mkdir -p "$(dirname "$KNOWN_HOSTS")"
+touch "$KNOWN_HOSTS"
+if ssh-keygen -F "$SSH_HOST" -f "$KNOWN_HOSTS" >/dev/null 2>&1; then
+  ok "$SSH_HOST is already trusted"
+else
+  ssh-keyscan -H "$SSH_HOST" >> "$KNOWN_HOSTS" 2>/dev/null
+  ssh-keygen -F "$SSH_HOST" -f "$KNOWN_HOSTS" >/dev/null 2>&1 || die "could not read the host key of $SSH_HOST"
+  ok "added $SSH_HOST to $KNOWN_HOSTS"
+fi
+
+login_works() {
+  ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KNOWN_HOSTS" \
+    -o ConnectTimeout=10 "$TARGET" 'echo ok' >/dev/null 2>&1
+}
+if login_works; then
+  ok "key login works"
+else
+  warn "installing the public key on $SSH_HOST — it asks for ${TARGET%@*}'s password once"
+  if command -v ssh-copy-id >/dev/null 2>&1; then
+    ssh-copy-id -i "$KEY.pub" -o UserKnownHostsFile="$KNOWN_HOSTS" "$TARGET"
+  else
+    ssh -o UserKnownHostsFile="$KNOWN_HOSTS" "$TARGET" \
+      'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' < "$KEY.pub"
+  fi
+  login_works || die "the key still does not log in. Does $SSH_HOST allow public-key login for ${TARGET%@*}?"
+  ok "key login works"
+fi
 
 # The Manager usually answers on its own port; only forward what is actually closed.
 MANAGER_DIRECT=1

@@ -3,8 +3,16 @@
 // directory, so a new machine starts with all of them switched off — this is the script that
 // turns them back on without clicking through the pages.
 //
-//   node configure.mjs                       # ask for everything, on the Mac itself
+//   node configure.mjs                       # ask for everything, one question at a time
+//   node configure.mjs --discord "https://discord.com/api/webhooks/…" \
+//       --groups attack,authentication_failed --level 12 --test
+//   node configure.mjs --schedule daily:8    # or weekly:9:1 (Monday), or off
 //   node configure.mjs --url http://host:3000
+//
+// With --discord or --schedule nothing is asked except the password, which can also come from
+// DASHBOARD_PASSWORD. A channel also needs to be told what to send — --groups and/or --rules —
+// before it can be turned on. Other flags: --level 3-15, --cooldown 5/15/30/60/120/240, --name,
+// --off, --test, --user.
 //
 // It signs in to the running dashboard as a dashboard user and uses the same APIs the pages use,
 // so every value is validated the same way and every change lands in the audit trail under that
@@ -15,9 +23,31 @@ import readline from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 
 const args = process.argv.slice(2);
-const base = (args[args.indexOf('--url') + 1] ?? '').startsWith('http')
-  ? args[args.indexOf('--url') + 1].replace(/\/$/, '')
-  : 'http://127.0.0.1:3000';
+const flag = (name, fallback = null) => {
+  const index = args.indexOf(`--${name}`);
+  return index === -1 ? fallback : (args[index + 1] ?? '');
+};
+const has = (name) => args.includes(`--${name}`);
+
+const base = (flag('url') ?? '').startsWith('http') ? flag('url').replace(/\/$/, '') : 'http://127.0.0.1:3000';
+
+// Given --discord (and optionally --schedule), nothing is asked: the values on the command line
+// are applied and the script exits. Without them it walks through every setting one question at a
+// time. The password is the one thing it always asks for, unless DASHBOARD_PASSWORD is set.
+const direct = {
+  discord: flag('discord'),
+  level: Number(flag('level', '12')),
+  cooldown: Number(flag('cooldown', '15')),
+  name: flag('name', 'SOC alerts'),
+  /** A connection only sends what it is asked for, so one of these is required to turn it on. */
+  groups: flag('groups'),
+  rules: flag('rules'),
+  off: has('off'),
+  test: has('test'),
+  /** --schedule daily:8 , --schedule weekly:9:1 , --schedule off */
+  schedule: flag('schedule')
+};
+const unattended = direct.discord !== null || direct.schedule !== null;
 
 const green = (text) => `\u001b[32m${text}\u001b[0m`;
 const red = (text) => `\u001b[31m${text}\u001b[0m`;
@@ -72,6 +102,9 @@ const askSecret = async (question) => {
   return (line ?? '').trim();
 };
 
+/** 'a, b;c' -> ['a','b','c'] */
+const list = (value) => (value ?? '').split(/[\s,;]+/).map((item) => item.trim()).filter(Boolean);
+
 let cookie = '';
 async function call(path, { method = 'GET', body } = {}) {
   const response = await fetch(`${base}${path}`, {
@@ -97,8 +130,8 @@ try {
   process.exit(1);
 }
 
-const username = await ask('Dashboard username', 'admin');
-const password = await askSecret('Password');
+const username = flag('user') ?? (unattended ? 'admin' : await ask('Dashboard username', 'admin'));
+const password = process.env.DASHBOARD_PASSWORD?.trim() || (await askSecret(`Password for ${username}`));
 const login = await call('/api/auth/login', { method: 'POST', body: { username, password } });
 if (login.status !== 200 || !cookie) {
   bad(login.payload?.message ?? `sign-in failed (HTTP ${login.status})`);
@@ -109,6 +142,78 @@ if (login.payload?.mustChangePassword) {
   process.exit(1);
 }
 ok(`signed in as ${username}`);
+
+// --- One-shot mode ----------------------------------------------------------------------------------
+
+if (unattended) {
+  if (direct.schedule !== null) {
+    head('Scheduled report');
+    const value = (direct.schedule || '').trim().toLowerCase();
+    if (value === 'off') {
+      const current = (await call('/api/reports/schedule')).payload?.schedule ?? {};
+      const saved = await call('/api/reports/schedule', {
+        method: 'PUT',
+        body: { enabled: false, frequency: current.frequency ?? 'daily', hour: current.hour ?? 9, weekday: current.weekday ?? 0 }
+      });
+      saved.status === 200 ? ok('schedule turned off') : bad(saved.payload?.message ?? `HTTP ${saved.status}`);
+    } else {
+      const [frequency, hour, weekday] = value.split(':');
+      const saved = await call('/api/reports/schedule', {
+        method: 'PUT',
+        body: { enabled: true, frequency: frequency || 'daily', hour: Number(hour ?? 9), weekday: Number(weekday ?? 0) }
+      });
+      saved.status === 200
+        ? ok(`${frequency || 'daily'} at ${Number(hour ?? 9)}:00`)
+        : bad(saved.payload?.message ?? `HTTP ${saved.status}`);
+    }
+  }
+
+  if (direct.discord !== null) {
+    head('Discord');
+    const existing = ((await call('/api/notifications')).payload?.connections ?? []).find((item) => item.type === 'discord');
+    if (!direct.discord && !existing) {
+      bad('give the webhook URL:  node configure.mjs --discord "https://discord.com/api/webhooks/…"');
+      process.exit(1);
+    }
+    const body = {
+      ...(existing ? { id: existing.id } : {}),
+      type: 'discord',
+      name: direct.name,
+      enabled: !direct.off,
+      minLevel: direct.level,
+      cooldownMinutes: direct.cooldown,
+      // An empty URL keeps the one already saved, which is what --level on its own should do.
+      settings: direct.discord ? { hookUrl: direct.discord } : {},
+      ruleIds: direct.rules === null ? (existing?.ruleIds ?? []) : list(direct.rules),
+      groups: direct.groups === null ? (existing?.groups ?? []) : list(direct.groups),
+      mutedRules: existing?.mutedRules ?? [],
+      template: existing?.template ?? ''
+    };
+    const saved = await call('/api/notifications', { method: existing ? 'PUT' : 'POST', body });
+    if (saved.status !== 200) {
+      bad(saved.payload?.message ?? `HTTP ${saved.status}`);
+      if (!body.groups.length && !body.ruleIds.length) {
+        console.log(`
+  A channel is told what to send, not just how loud. Add rule groups or rule IDs, for example:
+    --groups attack,authentication_failed,intrusion_detection
+    --rules 5710,100001`);
+      }
+      process.exit(1);
+    }
+    ok(`${existing ? 'updated' : 'added'} "${direct.name}" — ${direct.off ? 'off' : 'delivering'}, level ${direct.level}+, one message per group every ${direct.cooldown} min`);
+
+    if (direct.test) {
+      const test = await call('/api/notifications/test', { method: 'POST', body: { ...body, id: saved.payload?.id ?? existing?.id ?? '' } });
+      test.status === 200 && test.payload?.status !== 'error'
+        ? ok('test message posted to the channel')
+        : bad(test.payload?.message ?? `test failed (HTTP ${test.status})`);
+    }
+  }
+
+  rl.close();
+  console.log(`\n${green('Done.')} Check it at ${base}/notifications\n`);
+  process.exit(0);
+}
 
 // --- Report email -----------------------------------------------------------------------------------
 
@@ -183,6 +288,10 @@ if (await askYes(existing ? 'Change the Discord connection?' : 'Add a Discord co
     const name = await ask('Name for this channel', existing?.name ?? 'SOC alerts');
     const minLevel = Number(await ask('Forward alerts from which level (3-15; 12 = critical only)', String(existing?.minLevel ?? 12)));
     const cooldownMinutes = Number(await ask('At most one message per group every N minutes (5/15/30/60/120/240)', String(existing?.cooldownMinutes ?? 15)));
+    const groups = await ask('Which rule groups (comma separated, e.g. attack,authentication_failed)',
+      (existing?.groups ?? []).join(', '));
+    const ruleIds = await ask('Any single rule IDs as well (comma separated, blank for none)',
+      (existing?.ruleIds ?? []).join(', '));
     const enabled = await askYes('Turn delivery on?', true);
     const body = {
       ...(existing ? { id: existing.id } : {}),
@@ -192,8 +301,8 @@ if (await askYes(existing ? 'Change the Discord connection?' : 'Add a Discord co
       minLevel,
       cooldownMinutes,
       settings: hookUrl ? { hookUrl } : {},
-      ruleIds: existing?.ruleIds ?? [],
-      groups: existing?.groups ?? [],
+      ruleIds: list(ruleIds),
+      groups: list(groups),
       mutedRules: existing?.mutedRules ?? [],
       template: existing?.template ?? ''
     };
