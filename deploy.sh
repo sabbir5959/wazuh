@@ -16,11 +16,21 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-MODE="${DEPLOY_MODE:-docker}"
 BRANCH="${DEPLOY_BRANCH:-main}"
 PORT="${PORT:-3000}"
 # launchd label of the native service, used only when MODE=native.
 SERVICE="${DEPLOY_SERVICE:-com.paynext.wazuh}"
+
+# How this machine runs the dashboard. setup-native.sh leaves a launchd plist behind, so its
+# presence is the answer; DEPLOY_MODE still wins where both are set up.
+if [ -n "${DEPLOY_MODE:-}" ]; then
+  MODE="$DEPLOY_MODE"
+elif [ -f "$HOME/Library/LaunchAgents/$SERVICE.plist" ]; then
+  MODE="native"
+else
+  MODE="docker"
+fi
+echo "Mode: $MODE"
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "The working tree has local changes. This machine only pulls; commit or discard them first:" >&2
